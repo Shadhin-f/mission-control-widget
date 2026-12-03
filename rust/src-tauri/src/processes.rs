@@ -133,38 +133,64 @@ pub async fn kill(pids: Vec<u32>) -> Result<Value, String> {
     if pids.is_empty() || pids.iter().any(|&p| p <= 1) {
         return Err("Invalid process IDs".into());
     }
-    // Never kill protected processes or the widget itself, whatever the page asks for
+    // Look the pids up in a fresh list. A group's short-lived members (browser helpers, for example) may
+    // have exited since the Apps tab read it: skip those instead of refusing the whole group. Protected
+    // processes and the widget itself are never ended, whatever the page asks for; that is reported as
+    // a normal result so the Apps tab can say why.
     let listed = list();
-    let killable: HashSet<u64> = ["apps", "background"]
-        .iter()
-        .flat_map(|k| listed[*k].as_array().cloned().unwrap_or_default())
-        .filter(|g| !g["protected"].as_bool().unwrap_or(true))
-        .flat_map(|g| g["pids"].as_array().cloned().unwrap_or_default())
-        .filter_map(|p| p.as_u64())
-        .collect();
-    if pids.iter().any(|p| !killable.contains(&(*p as u64))) {
-        return Err("System and widget processes are protected".into());
+    let wanted: HashSet<u32> = pids.iter().copied().collect();
+    let (mut alive, mut protected) = (Vec::new(), false);
+    for g in ["apps", "background"].iter().flat_map(|k| listed[*k].as_array().cloned().unwrap_or_default()) {
+        for p in g["pids"].as_array().into_iter().flatten().filter_map(|p| p.as_u64()).map(|p| p as u32) {
+            if wanted.contains(&p) {
+                if g["protected"].as_bool().unwrap_or(true) {
+                    protected = true;
+                } else {
+                    alive.push(p);
+                }
+            }
+        }
+    }
+    if protected {
+        return Ok(json!({ "ok": false, "message": "System and widget processes are protected" }));
+    }
+    if alive.is_empty() {
+        return Ok(json!({ "ok": true, "message": "Already ended" }));
     }
     #[cfg(windows)]
-    {
+    let message = {
         let mut args: Vec<String> = vec!["/F".into(), "/T".into()];
-        for p in &pids {
+        for p in &alive {
             args.push("/PID".into());
             args.push(p.to_string());
         }
         let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
         let r = crate::util::run("taskkill", &a, 20000).await;
-        let msg = if r.err.trim().is_empty() { r.out } else { r.err };
-        Ok(json!({ "ok": r.ok, "message": msg.trim() }))
-    }
+        // taskkill fails the whole call when one pid in a tree is already gone; the check below decides
+        let m = if r.err.trim().is_empty() { r.out } else { r.err };
+        m.trim().to_string()
+    };
     #[cfg(unix)]
-    {
-        let mut ok = true;
-        for p in &pids {
-            if unsafe { libc::kill(*p as i32, libc::SIGTERM) } != 0 {
-                ok = false;
+    let message = {
+        for p in &alive {
+            unsafe {
+                libc::kill(*p as i32, libc::SIGTERM);
             }
         }
-        Ok(json!({ "ok": ok, "message": if ok { "Termination requested" } else { "Some processes could not be stopped" } }))
+        "Termination requested".to_string()
+    };
+    // Success means the processes are actually gone
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    let still: Vec<u32> = tokio::task::spawn_blocking(move || {
+        let running: HashSet<u32> = tasklist().into_iter().map(|r| r.pid).collect();
+        alive.into_iter().filter(|p| running.contains(p)).collect()
+    })
+    .await
+    .unwrap_or_default();
+    if still.is_empty() {
+        Ok(json!({ "ok": true, "message": message }))
+    } else {
+        let why = message.lines().find(|l| l.to_lowercase().contains("denied")).map(|_| " (access denied: it may need administrator rights)").unwrap_or("");
+        Ok(json!({ "ok": false, "message": format!("{} process{} could not be ended{why}", still.len(), if still.len() == 1 { "" } else { "es" }) }))
     }
 }

@@ -308,6 +308,7 @@
           <label class="set"><div><b>Show sides only on hover</b><small>Keep only the pet visible when collapsed. Hover to reveal both sides; click the pet to open Mission Control.</small></div><input type="checkbox" data-set="hideSidesUntilHover"><i class="sw"></i></label>
           <label class="set"><div><b>Idle during fullscreen</b><small>Hide and stop all sampling while a game or video is fullscreen.</small></div><input type="checkbox" data-set="idleOnFullscreen"><i class="sw"></i></label>
           <label class="set"><div><b>Collapse when clicking away</b><small>Fold back into the notch when another window gets focus.</small></div><input type="checkbox" data-set="collapseOnBlur"><i class="sw"></i></label>
+          <label class="set typing-only"><div><b>Typing speed</b><small>The pet shows your live typing speed and celebrates a new best. Only counts key presses; never records which keys.</small></div><input type="checkbox" data-set="typingMeter"><i class="sw"></i></label>
           <label class="set health-only"><div><b>Health checks</b><small id="set-health-desc">At startup and when the PC is under strain (CPU pinned, RAM full, hot GPU, disk full), pop up a warning and log it.</small></div><input type="checkbox" data-set="healthChecks"><i class="sw"></i></label>
           <label class="set claude-only"><div><b>Auto-refresh Claude limits</b><small>Every 10 min while a 5-hour window is open, using a tiny Haiku request. Chat replies always update them.</small></div><input type="checkbox" data-set="autoLimits"><i class="sw"></i></label>
           <label class="set" id="set-codex-editor" style="display:none"><div><b>Use Codex from your code editor</b><small>No Codex CLI is installed, but the OpenAI extension in VS Code / Cursor bundles one. Turn on to use it for chat and limits.</small></div><input type="checkbox" data-set="codexFromEditor"><i class="sw"></i></label>
@@ -373,7 +374,7 @@
 
 <!-- The pet lives above the shell so its glow is never clipped -->
 <div id="pet" class="hit calm" title="Click: Mission Control  -  Right-click: Ask Claude  -  Scroll: volume">
-  <canvas class="pet-rocket" width="160" height="150"></canvas>
+  <canvas class="pet-fx" width="160" height="150"></canvas>
   <div class="pet-halo"></div>
   <div class="pet-orbit"><i></i></div>
   <div class="pet-float">
@@ -383,6 +384,7 @@
       <i class="cheek l"></i><i class="cheek r"></i>
       <i class="sweat"></i>
     </div>
+    <canvas class="pet-face" width="74" height="72"></canvas>
   </div>
   <div class="zzz"><i>z</i><i>z</i><i>z</i></div>
   <div class="notes"><i>&#9834;</i><i>&#9835;</i><i>&#9834;</i></div>

@@ -30,7 +30,21 @@ Rust code where possible:
   the pure Rust edition) and listed on the Overview tab with 24-hour peaks. There's a Settings toggle;
   without an AI CLI the widget still warns locally.
 - **Pet moods:** **comfy** after 10 calm minutes (happy eyes, plus a hop, dance, tune or sparkly wink
-  every 18–38 s) and a **rocket ride** while the network runs at 10 MB/s or more.
+  every 18–38 s).
+- **A livelier pet** (1.5.0, ported from the pure Rust edition's `petfx.rs`):
+  - **Music:** headphones and a beat-synced dance styled by genre (rave, headbang, nod with shades,
+    chill sway, conducting, sad droop, happy bounce), from Windows' media controls and the output peak
+    meter (`media.rs`, shared).
+  - **Typing (Windows):** a tiny keyboard and a live WPM pill with your best; a new best earns star
+    eyes, hops and confetti. The hook (`keys.rs`, shared) only counts key presses, never which keys
+    (Settings → Typing speed).
+  - **Network speed:** the eyes glow brighter at 10 / 20 / 40 MB/s (replaces the rocket ride).
+  - **Shaking the pointer:** dizzy, then cross.
+  - **Fullscreen:** squished flat against the top before the widget hides, then it pops back and shakes
+    it off.
+  - **Idle antics** (look around, stretch, hop, wave, yawn), **hearts on click**, and a mouth for
+    expressions.
+- **No clock** in the tab bar (Windows already shows one).
 - **Mac power readings:** on macOS the Power tab reads the Mac's own DC input through the Swift helper
   and estimates the wall figure from it; calibrating against a meter then sets the charger efficiency.
 
@@ -127,7 +141,10 @@ Other dev switches: `MC_SETTINGS_DIR` (use a throwaway settings folder, includin
 `MC_NO_LOGIN=1` (don't touch the startup entry), `MC_LOGIN_TASK=<name>` (test the startup task under
 another name), `MC_NO_AI=1` (preview the layout without Claude Code or Codex), `MC_DIAG_POWER=1` (log
 every power reading), `MC_POWER_ESTIMATE=1` (ignore the CPU and NVIDIA sensors), `MC_HEALTH_DEMO=1`
-(show a sample health warning) and `MC_PET_TEST=rocket|comfy|jolly0..3` (hold a pet mood). `MC_SHOTS` /
+(show a sample health warning) and `MC_PET_TEST=rocket|comfy|jolly0..3` (hold a pet mood). `MC_PET_TEST` also takes `act:dizzy|angry|celebrate|squish|unsquish|look|stretch|hop|yawn|wave` and
+`glow1..3`; `MC_MUSIC_TEST=<genre>` pretends music is playing and `MC_KEYS_COUNT_INJECTED=1` counts
+synthetic key presses (for automated tests); `MC_SELFTEST_KILL=<name>` ends that process group in the
+self-test. `MC_SHOTS` /
 `MC_DIAG` keep their meaning of "never change system colours, the taskbar or startup".
 
 ### Status

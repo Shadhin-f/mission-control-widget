@@ -92,6 +92,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-open]');
   if (b) setMode(b.dataset.open);
 });
+$('#pet').addEventListener('click', () => fx.boop());
 $('#pet').addEventListener('click', () => setMode(state.mode === 'collapsed' ? 'panel' : 'collapsed'));
 $('#pet').addEventListener('contextmenu', (e) => { e.preventDefault(); setMode(state.mode === 'chat' ? 'collapsed' : 'chat'); });
 document.addEventListener('keydown', (e) => {
@@ -156,62 +157,392 @@ function onTab(tab) {
   loop.kick();
 }
 
-// ---------------- the pet's rocket (network at 10 MB/s or more; ported from the pure Rust edition) ----------------
-// Drawn in the pet's own coordinates (0..46 x 0..44); the canvas sits at (-57, -30) around the pet.
-const rocket = {
-  c: $('#pet .pet-rocket'), raf: 0,
-  start() { if (!this.raf) this.raf = requestAnimationFrame(() => this.frame()); },
-  stop() { cancelAnimationFrame(this.raf); this.raf = 0; },
-  frame() {
-    this.draw(performance.now() / 1000);
-    this.raf = document.hidden ? 0 : requestAnimationFrame(() => this.frame());
+// ---------------- the pet's activities (ported from the pure Rust edition's petfx.rs) ----------------
+// Layered on top of the moods: music (headphones and a beat-synced dance by genre), typing (a tiny keyboard
+// and a live words-per-minute pill, with a celebration for a new best), network speed (eyes glow brighter at
+// 10 / 20 / 40 MB/s), pointer shakes (dizzy, then cross), the fullscreen squeeze, idle antics and hearts on
+// a boop. Everything is a function of time with smoothing, and it only animates while something happens.
+const TAU = Math.PI * 2;
+const clamp01 = (t) => Math.max(0, Math.min(1, t));
+const easeIO = (t) => { t = clamp01(t); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+const easeBack = (t) => { t = clamp01(t); const c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
+const fxNow = () => performance.now() / 1000;
+const fx = {
+  el: $('#pet'), float: $('#pet .pet-float'), finL: $('#pet .fin.l'), finR: $('#pet .fin.r'),
+  outer: $('#pet .pet-fx'), face: $('#pet .pet-face'),
+  act: 'none', start: 0, len: 0, saidPhew: true, shakeTimes: [], netLevel: 0, netLowSince: 0, nextBit: fxNow() + 25,
+  typing: false, wpm: 0, best: 0, peak: 0, lastKey: -10, keyAt: -10, keyTimes: [], bestLoaded: false,
+  hearts: [], music: { playing: false }, musicAt: 0, nextNote: 0, notes: [],
+  sm: { ox: 0, oy: 0, sx: 1, sy: 1 }, lastT: 0, topAnchor: false, raf: 0, tinted: false,
+  k: { phones: 0, shades: 0, typing: 0, wpm: 0 },
+  on() { return !!mc.onMusic; },
+  startAct(act, len) { this.act = act; this.start = fxNow(); this.len = len; if (act === 'unsquish') this.saidPhew = false; this.kick(); },
+  kick() { if (!this.raf) this.raf = requestAnimationFrame(() => this.frame()); },
+  beat() { return Math.exp(-((this.music.beatAge || 99) + (fxNow() - this.musicAt)) * 7); },
+  animating(now) {
+    const sm = this.sm;
+    return this.act !== 'none' || this.typing || this.music.playing || this.hearts.length > 0 || this.notes.length > 0 || now - this.keyAt < 0.4
+      || this.k.phones > 0.01 || this.k.shades > 0.01 || this.k.typing > 0.01
+      || Math.abs(sm.sx - 1) > 0.002 || Math.abs(sm.sy - 1) > 0.002 || Math.hypot(sm.ox, sm.oy) > 0.05;
   },
-  draw(t) {
-    const c = this.c, dpr = window.devicePixelRatio || 1;
-    if (c.width !== 160 * dpr) { c.width = 160 * dpr; c.height = 150 * dpr; }
-    const g = c.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 57 * dpr, 30 * dpr);
-    g.clearRect(-57, -30, 160, 150);
-    const fill = (col) => { g.fillStyle = col; g.fill(); };
-    // speed lines and smoke stay under the notch (pet y >= 45), clear of the bar's chips
-    g.save(); g.beginPath(); g.rect(-57, 45, 160, 120); g.clip();
-    [-30, -22, -14, 60, 68, 76, -38, 84, -6].forEach((x, i) => {
-      const ph = (t * 2.6 + i * 0.377) % 1, y = -24 + ph * 120, len = 10 + Math.abs(Math.sin(i * 1.7)) * 10;
-      const al = 0.45 * Math.max(0, 1 - Math.abs(ph - 0.5) * 2);
-      g.strokeStyle = `rgba(158,246,255,${al})`; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + len); g.stroke();
-    });
-    const flick = 1 + 0.22 * Math.sin(t * 37) + 0.12 * Math.sin(t * 23), fl = 22 * flick;
-    for (let i = 0; i < 8; i++) {
-      const ph = (t * 1.3 + i / 8) % 1, x = 23 + Math.sin(i * 2.1) * (3 + ph * 16), y = 62 + fl * 0.7 + ph * 36;
-      g.beginPath(); g.arc(x, y, 2.5 + ph * 6, 0, Math.PI * 2); fill(`rgba(190,205,230,${0.3 * (1 - ph)})`);
+  frame() {
+    this.raf = 0;
+    if (document.hidden) return;
+    const now = fxNow();
+    this.update(now);
+    const p = this.pose(now);
+    this.apply(p);
+    this.draw(now, p);
+    if (this.animating(now)) this.kick(); else this.rest();
+  },
+  // nothing going on: hand the pet back to its CSS moods
+  rest() {
+    this.el.classList.remove('fx-on', 'fx-eyes-hide', 'fx-happy', 'fx-sleepy');
+    this.float.style.transform = ''; this.float.style.transformOrigin = '';
+    this.finL.style.transform = ''; this.finR.style.transform = '';
+    if (this.tinted) { this.tinted = false; this.el.style.removeProperty('--pc'); pet.hueStep = null; pet.refresh(); }
+    pet.lookOverride = null;
+    for (const c of [this.outer, this.face]) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+  },
+  // ---- inputs ----
+  onShake() {
+    const now = fxNow();
+    if (this.act === 'squish' || this.act === 'unsquish') return;
+    this.shakeTimes = this.shakeTimes.filter((t) => now - t < 14);
+    this.shakeTimes.push(now);
+    if (this.shakeTimes.length >= 3) {
+      this.shakeTimes = [];
+      this.startAct('angry', 3.4);
+      say(pickOne(['Hey! Stop shaking me!', "Grr... I'm not a snow globe!", "That's it, I'm cross now.", 'Do you mind?! I was comfy!']), 'shake-angry', 3200, 4000);
+    } else if (this.act !== 'angry') {
+      this.startAct('dizzy', 3.2);
+      say(pickOne(['Whoa... the room is spinning', "Easy there, I'm getting dizzy!", 'Wheee... no, wait, too fast!', 'So... many... cursors...']), 'shake-dizzy', 2800, 3500);
     }
-    g.restore();
-    // flame: glow, then orange, yellow and a white-hot core
-    const rg = g.createRadialGradient(23, 66 + fl * 0.3, 0, 23, 66 + fl * 0.3, 22);
-    rg.addColorStop(0, 'rgba(255,138,61,0.45)'); rg.addColorStop(1, 'rgba(255,138,61,0)');
-    g.fillStyle = rg; g.fillRect(1, 44 + fl * 0.3, 44, 44);
-    const flame = (hw, len, col) => {
-      const w = (u) => hw * Math.pow(1 - u, 0.7) * (1 + 0.25 * Math.sin(u * Math.PI));
-      g.beginPath();
-      for (let i = 0; i <= 10; i++) g.lineTo(23 + w(i / 10), 60 + (i / 10) * len);
-      for (let i = 9; i >= 0; i--) g.lineTo(23 - w(i / 10), 60 + (i / 10) * len);
-      g.closePath(); fill(col);
-    };
-    flame(6.5, fl, 'rgba(255,107,45,0.9)'); flame(4.3, fl * 0.7, '#ffd24d'); flame(2.2, fl * 0.38, '#fff');
-    // fins
-    const poly = (pts, col) => { g.beginPath(); pts.forEach(([x, y]) => g.lineTo(x, y)); g.closePath(); fill(col); };
-    poly([[15, 44], [15, 57], [7, 61], [8, 52]], '#ff4f8b');
-    poly([[31, 44], [38, 52], [39, 61], [31, 57]], '#ff4f8b');
-    // body: a shaded cylinder with a stripe and a porthole, then the nozzle
-    const bg = g.createLinearGradient(14, 0, 32, 0);
-    bg.addColorStop(0, '#8c9cb6'); bg.addColorStop(0.42, '#f4f8ff'); bg.addColorStop(1, '#5a6884');
-    g.beginPath(); g.roundRect(14, 26, 18, 32, 7); fill(bg);
-    g.fillStyle = '#ff4f8b'; g.fillRect(14, 45, 18, 3.5);
-    g.beginPath(); g.arc(23, 52.5, 2.4, 0, Math.PI * 2); fill('#1a2a44');
-    g.beginPath(); g.arc(23, 52.5, 1.5, 0, Math.PI * 2); fill('#3ef3ff');
-    g.beginPath(); g.roundRect(18, 57, 10, 4, 1.5); fill('#3a4458');
+  },
+  onMusic(m) { const was = this.music.playing; this.music = m || { playing: false }; this.musicAt = fxNow(); if (this.music.playing || was) this.kick(); },
+  onTyping(d) {
+    const now = fxNow();
+    this.keyTimes = (d.ages || []).map((a) => now - a).sort((a, b) => a - b);
+    this.kick();
+  },
+  onStats(s) {
+    // network speed -> eye glow level (fast up, down after 3 s)
+    const mb = Math.max(s.net.down, s.net.up) / (1024 * 1024);
+    const test = window.__petTest || '';
+    let target = mb >= 40 ? 3 : mb >= 20 ? 2 : mb >= 10 ? 1 : 0;
+    if (test.startsWith('glow')) target = Math.min(3, Number(test.slice(4)) || 0);
+    const now = fxNow();
+    if (target >= this.netLevel) { this.netLevel = target; this.netLowSince = 0; }
+    else if (!this.netLowSince) this.netLowSince = now;
+    else if (now - this.netLowSince > 3) { this.netLevel = target; this.netLowSince = 0; }
+    for (let i = 1; i <= 3; i++) this.el.classList.toggle(`glow-${i}`, this.netLevel === i);
+  },
+  boop() { if (this.on()) { this.hearts.push(fxNow()); this.kick(); } },
+  // idle antics now and then, only when nothing else is going on (checked once a second)
+  antics() {
+    const now = fxNow(), test = window.__petTest || '';
+    if (test.startsWith('act:')) {
+      const lens = { dizzy: 3.2, angry: 3.4, celebrate: 2.8, squish: 2.5, unsquish: 1.9, look: 2.6, stretch: 2.0, hop: 1.2, yawn: 2.8, wave: 1.8 };
+      const k = test.slice(4), name = k === 'look' ? 'lookaround' : k;
+      if (this.act === 'none' || now > this.start + (lens[k] || 1.8) + 0.6) this.startAct(name, lens[k] || 1.8);
+      return;
+    }
+    if (this.act !== 'none' || state.mode !== 'collapsed' || !['calm', 'comfy'].includes(pet.mood) || this.typing || this.music.playing || now < this.nextBit) return;
+    const bits = [['lookaround', 2.6], ['stretch', 2.0], ['hop', 1.2], ['wave', 1.8]];
+    if (state.userIdle > 45) bits.push(['yawn', 2.8], ['yawn', 2.8]);
+    const [a, len] = pickOne(bits);
+    this.startAct(a, len);
+    this.nextBit = now + 22 + Math.random() * 20;
+  },
+  // ---- once a frame: decide what the pet is doing ----
+  update(now) {
+    // typing
+    if (!this.bestLoaded && state.settings && 'typingMeter' in state.settings) { this.bestLoaded = true; this.best = Number(state.settings.typingBest) || 0; }
+    const keysOn = state.settings.typingMeter !== false && state.settings.platform === 'win32' && !!mc.onTyping;
+    let celebrate = null;
+    if (keysOn) {
+      const times = this.keyTimes.filter((t) => now - t <= 15);
+      if (times.length) {
+        const last = times[times.length - 1];
+        if (last > this.lastKey + 0.03) { this.lastKey = last; this.keyAt = now; }
+        let start = last;
+        for (let i = times.length - 1; i > 0; i--) { if (times[i] - times[i - 1] > 3) break; start = times[i - 1]; }
+        const active = now - last < 1.8, end = Math.min(now, last + 0.4);
+        const span = Math.max(1.5, Math.min(10, end - start));
+        const count = times.filter((t) => t >= end - span).length;
+        if (active && count >= 6) {
+          if (!this.typing) this.peak = 0;
+          this.typing = true;
+          this.wpm = count / 5 / (span / 60);
+          // a record only counts after some steady typing, not a short burst
+          if (last - start >= 6) this.peak = Math.max(this.peak, this.wpm);
+        } else if (this.typing && !active) {
+          this.typing = false;
+          if (this.peak >= 15 && this.peak > this.best + 0.5) celebrate = this.peak;
+        }
+      } else if (this.typing) this.typing = false;
+    } else this.typing = false;
+    if (celebrate != null) {
+      const had = this.best > 0;
+      this.best = celebrate;
+      mc.setSetting('typingBest', Math.round(celebrate)).then(applySettings).catch(() => {});
+      this.startAct('celebrate', 2.8);
+      say(had ? `New typing record: ${Math.round(celebrate)} WPM!` : `First record set: ${Math.round(celebrate)} WPM!`, null, 4200, 0);
+    }
+    // the "phew" after a squeeze, and activities ending
+    if (this.act === 'unsquish' && !this.saidPhew && now - this.start > 1) {
+      this.saidPhew = true;
+      say(pickOne(['Phew! That was a tight squeeze.', 'Ahh, room to breathe again!', 'Squished... but still cute.', "Pop! I'm back."]), 'phew', 3000, 0);
+    }
+    if (this.act !== 'none' && this.act !== 'squish' && now > this.start + this.len) this.act = 'none';
+    this.hearts = this.hearts.filter((h) => now - h < 1.6);
+    // music notes drift up now and then
+    if (this.music.playing && state.mode === 'collapsed' && now >= this.nextNote) {
+      const slow = ['chill', 'classical', 'sad'].includes(this.music.genre);
+      this.notes.push([now, Math.random() < 0.5 ? 1 : -1]);
+      this.nextNote = now + (slow ? 1.6 : 0.9) + Math.random() * 0.6;
+    }
+    this.notes = this.notes.filter(([t]) => now - t < 2.2);
+  },
+  // ---- the pose for this frame ----
+  pose(now) {
+    const t = now - this.start;
+    let p = { active: false, ox: 0, oy: 0, sx: 1, sy: 1, eyes: 'auto', mouth: null, fins: null, look: null, tint: null, fromTop: false };
+    const set = (o) => { p = { ...p, active: true, ...o }; };
+    switch (this.act) {
+      case 'squish': {
+        const k = easeIO(t / 0.35), w = Math.sin(t * 18) * 0.04 * k;
+        set({ sx: 1 + 0.42 * k - w, sy: 1 - 0.55 * k + w, eyes: 'squeeze', mouth: ['wavy'], fins: [0.5 * k, -0.5 * k], fromTop: true });
+        break;
+      }
+      case 'unsquish': {
+        const k = easeBack(Math.min(1, t / 0.55)), mid = t >= 0.55 && t < 1.35;
+        const shake = mid ? 3 * Math.sin(t * 42) * (1 - (t - 0.55) / 0.8) : 0, flap = mid ? 0.6 * Math.sin(t * 30) : 0.3;
+        set({ ox: shake, sx: 1.42 - 0.42 * k, sy: 0.45 + 0.55 * k, eyes: t < 0.55 ? 'squeeze' : mid ? 'closed' : 'happy',
+          mouth: t < 0.55 ? ['o', 0.8] : mid ? ['flat'] : ['smile', 0.9], fins: [0.3 + flap, -0.3 - flap], fromTop: true });
+        break;
+      }
+      case 'dizzy':
+        set({ ox: 2.2 * Math.sin(t * 5.2), oy: 1.2 * Math.sin(t * 10 + 1), eyes: 'dizzy', mouth: ['wavy'], fins: [-0.2 + 0.25 * Math.sin(t * 6), 0.2 + 0.25 * Math.sin(t * 6 + 1.5)] });
+        break;
+      case 'angry': {
+        const puff = 1 + 0.04 * Math.abs(Math.sin(t * 6));
+        set({ ox: 1.1 * Math.sin(t * 58), oy: -0.8, sx: puff, sy: puff, eyes: 'angry', mouth: ['grr'], fins: [-0.45 + 0.2 * Math.sin(t * 40), 0.45 - 0.2 * Math.sin(t * 40)], tint: '#ff5555' });
+        break;
+      }
+      case 'celebrate': {
+        const ph = t / 0.65, hop = ph < 2 ? Math.sin(Math.PI * (ph % 1)) * (ph < 1 ? 10 : 7) : 0;
+        const land = ph < 2.2 ? Math.max(0, 1 - Math.min(1, (ph % 1) * 6)) * 0.12 : 0, wave = 0.9 + 0.5 * Math.sin(t * 22);
+        set({ oy: -hop, sx: 1 + land, sy: 1 - land + 0.05 * (hop / 10), eyes: 'star', mouth: ['smile', 1], fins: [wave, -wave] });
+        break;
+      }
+      case 'lookaround':
+        p.look = t < 0.7 ? [-3.6, 0.3] : t < 1.5 ? [3.6, 0.3] : t < 2.1 ? [0, -2] : [0, 0];
+        break;
+      case 'stretch': {
+        const k = easeIO(Math.sin(Math.PI * clamp01(t / 2)));
+        set({ oy: -1.5 * k, sx: 1 - 0.07 * k, sy: 1 + 0.13 * k, eyes: k > 0.55 ? 'closed' : 'auto', mouth: k > 0.4 ? ['o', 0.5 * k] : null, fins: [0.8 * k, -0.8 * k] });
+        break;
+      }
+      case 'hop': {
+        let oy = 0, sx = 1, sy = 1;
+        if (t < 0.2) { const k = easeIO(t / 0.2); sx = 1 + 0.1 * k; sy = 1 - 0.1 * k; }
+        else if (t < 0.75) { oy = -10 * Math.sin(Math.PI * (t - 0.2) / 0.55); sx = 0.95; sy = 1.06; }
+        else if (t < 0.95) { const s = Math.sin(Math.PI * (t - 0.75) / 0.2); sx = 1 + 0.12 * s; sy = 1 - 0.12 * s; }
+        set({ oy, sx, sy, eyes: t > 0.2 && t < 0.8 ? 'happy' : 'auto', fins: [0.5, -0.5] });
+        break;
+      }
+      case 'yawn': {
+        const k = Math.sin(Math.PI * clamp01(t / 2.6));
+        set({ sx: 1 - 0.03 * k, sy: 1 + 0.06 * k, eyes: k > 0.25 ? 'closed' : 'sleepy', mouth: ['o', k], fins: [0.35 * k, -0.35 * k] });
+        break;
+      }
+      case 'wave':
+        set({ oy: -0.5, eyes: 'happy', mouth: ['smile', 0.8], fins: [0.2, -0.6 + 0.45 * Math.sin(t * 14)] });
+        break;
+    }
+    // typing (when nothing bigger is going on): eyes on the keys, fins tapping
+    if (this.act === 'none' && this.typing) {
+      const tap = now - this.keyAt < 0.25, k = now * 18;
+      const fins = tap ? [0.2 + 0.35 * Math.max(0, Math.sin(k)), -0.2 - 0.35 * Math.max(0, -Math.sin(k))] : [0.2, -0.2];
+      p = { ...p, active: true, oy: 0.6, look: [0, 2.4], fins, mouth: ['flat'] };
+    }
+    // music (when nothing bigger is going on): a dance styled by genre, on the beat
+    if ((this.act === 'none' || this.act === 'lookaround') && !this.typing && this.music.playing) {
+      const beat = this.beat(), gap = Math.max(0.25, Math.min(1.2, this.music.beatGap || 0.5)), tt = now;
+      const g = this.music.genre;
+      const base = { ...p, active: true };
+      if (g === 'electronic') p = { ...base, oy: -3.5 * beat, sx: 1 + 0.05 * beat, sy: 1 - 0.07 * beat, eyes: 'auto', mouth: ['smile', 0.6], fins: [0.5 + 0.6 * beat, -0.5 - 0.6 * beat], tint: `hsl(${(now * 70) % 360}, 100%, 64%)` };
+      else if (g === 'rock') p = { ...base, oy: 4.5 * beat - 1, sx: 1 + 0.04 * beat, sy: 1 - 0.06 * beat, eyes: beat > 0.45 ? 'squeeze' : 'angry', mouth: ['o', 0.3 + 0.5 * beat], fins: [0.9 * beat, -0.9 * beat], tint: '#ff8a3d' };
+      else if (g === 'hiphop') p = { ...base, ox: 1.8 * Math.sin(tt * Math.PI / gap), oy: 2.6 * beat, eyes: 'auto', mouth: ['smile', 0.5], fins: [0.25 + 0.3 * beat, -0.25 - 0.3 * beat] };
+      else if (g === 'chill') p = { ...base, ox: 2 * Math.sin(tt * 1.6), oy: 0.8 * Math.sin(tt * 3.2), eyes: 'closed', mouth: ['smile', 0.45], fins: [0.25 + 0.15 * Math.sin(tt * 1.6), -0.25 + 0.15 * Math.sin(tt * 1.6)] };
+      else if (g === 'classical') p = { ...base, ox: 1.6 * Math.sin(tt * 1.4), oy: 0.5 * Math.sin(tt * 2.8), eyes: 'closed', mouth: ['smile', 0.35], fins: [0.15, -0.3 - 0.45 * Math.sin(tt * 2.4)] };
+      else if (g === 'sad') p = { ...base, ox: 1.2 * Math.sin(tt * 1.1), oy: 1, sx: 1.02, sy: 0.97, eyes: 'sleepy', mouth: ['flat'], fins: [-0.35, 0.35], tint: '#7a9cff' };
+      else p = { ...base, ox: 0.8 * Math.sin(tt * Math.PI / gap), oy: -3 * beat, sx: 1 + 0.04 * beat, sy: 1 - 0.05 * beat, eyes: 'happy', mouth: ['smile', 0.7], fins: [0.4 + 0.4 * beat, -0.4 - 0.4 * beat] };
+    }
+    // smooth the body so switching between activities never jumps
+    const dt = Math.max(0, Math.min(0.1, now - this.lastT)), k = 1 - Math.exp(-dt * 22), sm = this.sm;
+    this.lastT = now;
+    sm.ox += (p.ox - sm.ox) * k; sm.oy += (p.oy - sm.oy) * k; sm.sx += (p.sx - sm.sx) * k; sm.sy += (p.sy - sm.sy) * k;
+    if (Math.abs(sm.sx - 1) > 0.002 || Math.abs(sm.sy - 1) > 0.002 || Math.hypot(sm.ox, sm.oy) > 0.05) p.active = true;
+    // the squeeze anchor stays at the top until the pet is back to its normal shape
+    if (this.act === 'squish' || this.act === 'unsquish' || (Math.hypot(sm.sx - 1, sm.sy - 1) > 0.01 && this.topAnchor)) p.fromTop = true;
+    this.topAnchor = p.fromTop;
+    return { ...p, ox: sm.ox, oy: sm.oy, sx: sm.sx, sy: sm.sy };
+  },
+  apply(p) {
+    const el = this.el;
+    el.classList.toggle('fx-on', p.active);
+    if (p.active) {
+      this.float.style.transformOrigin = p.fromTop ? '50% 0%' : '50% 100%';
+      this.float.style.transform = `translate(${p.ox.toFixed(2)}px, ${p.oy.toFixed(2)}px) scale(${p.sx.toFixed(3)}, ${p.sy.toFixed(3)})`;
+    } else { this.float.style.transform = ''; this.float.style.transformOrigin = ''; }
+    this.finL.style.transform = p.fins ? `rotate(${p.fins[0].toFixed(3)}rad)` : '';
+    this.finR.style.transform = p.fins ? `rotate(${p.fins[1].toFixed(3)}rad)` : '';
+    el.classList.toggle('fx-eyes-hide', ['dizzy', 'angry', 'closed', 'squeeze', 'star'].includes(p.eyes));
+    el.classList.toggle('fx-happy', p.eyes === 'happy');
+    el.classList.toggle('fx-sleepy', p.eyes === 'sleepy');
+    if (p.tint) { this.tinted = true; el.style.setProperty('--pc', p.tint); }
+    else if (this.tinted) { this.tinted = false; el.style.removeProperty('--pc'); pet.hueStep = null; pet.refresh(); }
+    pet.lookOverride = p.look;
+    if (p.look) pet.eyes.style.transform = `translate(${p.look[0]}px, ${p.look[1]}px)`;
+  },
+  // ---- drawing: `face` moves with the body, `outer` floats around the pet (both in pet coordinates) ----
+  ctx(c, ox, oy) {
+    const dpr = window.devicePixelRatio || 1, w = c.clientWidth || c.width, h = c.clientHeight || c.height;
+    if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, ox * dpr, oy * dpr);
+    g.clearRect(-ox, -oy, w, h);
+    return g;
+  },
+  draw(now, p) {
+    const pc = getComputedStyle(this.el).getPropertyValue('--pc').trim() || '#3ef3ff';
+    const collapsed = state.mode === 'collapsed', t = now - this.start;
+    const f = this.ctx(this.face, 14, 14), o = this.ctx(this.outer, 57, 30);
+    const step = (key, on, rate = 9) => { this.k[key] += ((on ? 1 : 0) - this.k[key]) * (1 - Math.exp(-rate / 60)); return this.k[key]; };
+    const line = (g, pts, w, col) => { g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
+    const glowLine = (g, pts, w, col, blur) => { g.save(); g.shadowColor = col; g.shadowBlur = blur; line(g, pts, w, col); g.restore(); };
+    const star = (g, cx, cy, r, rot, col) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * TAU / 10 + rot, rr = i % 2 ? r * 0.45 : r; g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } g.closePath(); g.fill(); };
+    const blur = 3 + this.netLevel;
+    // special eyes (the regular ones are hidden meanwhile)
+    [[17, 20.5, true], [29, 20.5, false]].forEach(([cx, cy, left]) => {
+      const w = 6, h = 8, s = left ? 1 : -1;
+      if (p.eyes === 'dizzy') {
+        const spin = now * 7 * (left ? 1 : -1), pts = [];
+        for (let i = 0; i <= 26; i++) { const u = i / 26, a = spin + u * TAU * 1.6, r = 0.6 + u * Math.max(w, h) * 0.55; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); }
+        glowLine(f, pts, 1.3, pc, blur * 0.6);
+      } else if (p.eyes === 'angry') {
+        glowLine(f, [[cx - w * 0.6, cy - h * 0.25 * s], [cx + w * 0.6, cy + h * 0.25 * s]], 2.4, pc, blur * 0.6);
+        f.fillStyle = pc; f.fillRect(cx - w * 0.4, cy + h * 0.2 - h * 0.175, w * 0.8, h * 0.35);
+      } else if (p.eyes === 'closed') {
+        const pts = []; for (let i = 0; i <= 12; i++) { const a = Math.PI * (0.15 + 0.7 * i / 12); pts.push([cx + Math.cos(a) * w * 0.55, cy - 1 + Math.sin(a) * w * 0.55]); }
+        glowLine(f, pts, 1.8, pc, blur * 0.5);
+      } else if (p.eyes === 'squeeze') {
+        glowLine(f, [[cx - w * 0.5 * s, cy - h * 0.4], [cx + w * 0.5 * s, cy], [cx - w * 0.5 * s, cy + h * 0.4]], 1.8, pc, blur * 0.5);
+      } else if (p.eyes === 'star') star(f, cx, cy, Math.max(w, h) * 0.62, now * 1.2, '#ffe07a');
+    });
+    // the mouth, between the cheeks under the visor
+    const mc_ = 'rgba(26,36,58,0.85)', mx = 23, my = 31;
+    if (p.mouth) {
+      const [m, k = 0] = p.mouth;
+      if (m === 'smile') { const pts = []; const r = 2.4 * (0.6 + 0.4 * k); for (let i = 0; i <= 10; i++) { const a = Math.PI * (0.15 + 0.7 * i / 10); pts.push([mx + Math.cos(a) * r, my - 1.6 + Math.sin(a) * r]); } line(f, pts, 1.1, mc_); }
+      else if (m === 'o' && k > 0.05) { f.fillStyle = mc_; f.beginPath(); f.ellipse(mx, my + 0.3, 1.4 + 1.2 * k, 1 + 2 * k, 0, 0, TAU); f.fill(); }
+      else if (m === 'wavy') { const pts = []; for (let i = 0; i <= 12; i++) { const u = i / 12; pts.push([mx + (u - 0.5) * 6, my + Math.sin(u * TAU * 1.5) * 0.9]); } line(f, pts, 1, mc_); }
+      else if (m === 'grr') { const pts = []; for (let i = 0; i <= 6; i++) pts.push([mx + (i - 3) * 1.1, my + (i % 2 ? 0.8 : -0.8)]); line(f, pts, 1, mc_); }
+      else if (m === 'flat') line(f, [[mx - 2, my], [mx + 2, my]], 1.1, mc_);
+    }
+    // headphones while music plays
+    const hk = step('phones', this.music.playing);
+    if (hk > 0.01) {
+      const beat = this.beat(), lift = (1 - hk) * -10, band = [];
+      for (let i = 0; i <= 24; i++) { const a = Math.PI + (i / 24) * Math.PI; band.push([23 + Math.cos(a) * 19, 21 + lift + Math.sin(a) * 19.5]); }
+      f.globalAlpha = hk; line(f, band, 3.2, '#2a3652'); f.globalAlpha = 0.55 * hk; line(f, band, 1, pc); f.globalAlpha = 1;
+      for (const [x, sg] of [[3, -1], [43, 1]]) {
+        f.globalAlpha = hk; f.fillStyle = '#1c263e'; f.beginPath(); f.roundRect(x - 3.25, 21.5 + lift - 5.5, 6.5, 11, 3); f.fill();
+        const lh = 6 + 2 * beat; f.save(); f.shadowColor = pc; f.shadowBlur = 5; f.globalAlpha = hk * (0.55 + 0.45 * beat); f.fillStyle = pc;
+        f.beginPath(); f.roundRect(x + sg * 1.2 - 1, 21.5 + lift - lh / 2, 2, lh, 1); f.fill(); f.restore(); f.globalAlpha = 1;
+      }
+    }
+    // shades for hip hop
+    const sk = step('shades', this.music.playing && this.music.genre === 'hiphop' && !this.typing && this.act === 'none');
+    if (sk > 0.01) {
+      const dy = (1 - sk) * -8; f.globalAlpha = sk;
+      for (const x of [16.5, 29.5]) { f.fillStyle = '#05060a'; f.beginPath(); f.roundRect(x - 5.25, 20 + dy - 3.25, 10.5, 6.5, 2.5); f.fill(); f.fillStyle = 'rgba(255,255,255,0.55)'; f.fillRect(x - 3.75, 20 + dy - 2.05, 3, 1.3); }
+      line(f, [[21.7, 19 + dy], [24.3, 19 + dy]], 1.4, '#05060a'); f.globalAlpha = 1;
+    }
+    // dizzy stars circling the head
+    if (this.act === 'dizzy') for (let i = 0; i < 3; i++) { const a = now * 4 + i * TAU / 3; f.globalAlpha = Math.max(0.2, Math.min(1, 0.6 + 0.4 * Math.sin(a))); star(f, 23 + Math.cos(a) * 17, 4 + Math.sin(a) * 3.5, 3.2, a, '#ffe07a'); f.globalAlpha = 1; }
+    // cross: steam puffs from both sides and the little anger mark
+    if (this.act === 'angry') {
+      for (let i = 0; i < 4; i++) { const ph = clamp01((t * 1.6 + i * 0.25) % 1), sd = i % 2 ? 1 : -1; f.fillStyle = `rgba(235,240,255,${0.75 * (1 - ph)})`; f.beginPath(); f.arc(23 + sd * (16 + 7 * ph), 8 - 8 * ph, 1.6 + 3.2 * ph, 0, TAU); f.fill(); }
+      for (const a of [0.25, 1, 1.75, 2.5]) { const dx = Math.cos(a * Math.PI), dy = Math.sin(a * Math.PI); line(f, [[37 + dx * 1.2, 5 + dy * 1.2], [37 + dx * 3.4, 5 + dy * 3.4]], 1.4, '#ff4d6d'); }
+    }
+    // sad music: a tear now and then
+    if (this.music.playing && this.music.genre === 'sad' && this.act === 'none') { const ph = (now / 3) % 1; if (ph < 0.6) { const k = ph / 0.6; f.fillStyle = `rgba(158,216,255,${(1 - k) * 0.9})`; f.beginPath(); f.ellipse(31, 26 + 10 * k * k, 1.3, 1.9, 0, 0, TAU); f.fill(); } }
+    // music notes drifting up and out
+    const noteCols = ['#ff4fd8', '#3ef3ff', '#9b7bff', '#ffe07a'];
+    for (const [t0, side] of this.notes) {
+      const ph = (now - t0) / 2.2, x = 23 + side * (22 + 10 * ph) + 2.5 * Math.sin(ph * 8), y = 30 - 26 * ph;
+      o.globalAlpha = Math.max(0, Math.sin(Math.PI * ph)); o.fillStyle = o.strokeStyle = noteCols[Math.floor(t0 * 7) % 4]; o.lineWidth = 1.2;
+      o.beginPath(); o.ellipse(x, y, 3.2, 2.4, 0, 0, TAU); o.fill();
+      o.beginPath(); o.moveTo(x + 2.8, y - 0.5); o.lineTo(x + 2.8, y - 9); o.lineTo(x + 5.8, y - 7); o.lineTo(x + 6.8, y - 4); o.stroke(); o.globalAlpha = 1;
+    }
+    // celebration confetti (falls under the notch when collapsed)
+    if (this.act === 'celebrate') {
+      const cols = ['#3ef3ff', '#ff4fd8', '#9b7bff', '#44ffa8', '#ffb547', '#ffe07a'], ph = clamp01(t / 2.6);
+      for (let i = 0; i < 22; i++) {
+        const a = i * 2.399, vx = Math.cos(a) * (14 + (i * 3.7) % 18), vy = -22 - (i * 5.3) % 14;
+        const x = 23 + vx * ph * 2.2, y = 20 + vy * ph * 1.6 + 120 * ph * ph;
+        if (!collapsed && y > 40) continue;
+        const rot = i + t * 6, dx = Math.cos(rot) * 2, dy = Math.sin(rot) * 2;
+        o.globalAlpha = 1 - ph * ph; line(o, [[x - dx, y - dy], [x + dx, y + dy]], 1.6, cols[i % cols.length]); o.globalAlpha = 1;
+      }
+    }
+    // boop: hearts floating up
+    for (const h0 of this.hearts) {
+      const ph = (now - h0) / 1.6;
+      [-1, 1].forEach((dx, i) => {
+        const cx = 23 + dx * (10 + 10 * ph) + 2 * Math.sin(ph * 9 + i), cy = 14 - 16 * ph, r = 2.6 + 1.2 * ph;
+        o.fillStyle = `rgba(255,107,157,${1 - ph})`; o.beginPath(); o.arc(cx - r * 0.5, cy - r * 0.2, r * 0.55, 0, TAU); o.arc(cx + r * 0.5, cy - r * 0.2, r * 0.55, 0, TAU); o.fill();
+        o.beginPath(); o.moveTo(cx - r, cy - 0.05 * r); o.lineTo(cx + r, cy - 0.05 * r); o.lineTo(cx, cy + r * 1.05); o.fill();
+      });
+    }
+    // sweat drops flying off while shaking off the squeeze
+    if (this.act === 'unsquish' && t >= 0.55 && t < 1.5) {
+      const ph = clamp01((t - 0.55) / 0.95);
+      for (const [dx, dy] of [[-1, -0.6], [1, -0.8], [1.2, 0.2], [-1.2, 0.1]]) { o.fillStyle = `rgba(127,216,255,${1 - ph})`; o.beginPath(); o.ellipse(23 + dx * (18 + 16 * ph), 14 + dy * 14 * ph + 10 * ph * ph, 1.6, 2.3, 0, 0, TAU); o.fill(); }
+    }
+    // typing: a tiny keyboard and the live words-per-minute pill (under the collapsed notch)
+    const tk = step('typing', this.typing && collapsed, 8);
+    if (tk > 0.01) {
+      const y0 = 45 + 6 * (1 - tk); o.globalAlpha = Math.min(1, tk);
+      o.fillStyle = '#162036'; o.strokeStyle = 'rgba(110,200,255,0.35)'; o.lineWidth = 1; o.beginPath(); o.roundRect(7, y0, 32, 8, 2.5); o.fill(); o.stroke();
+      const lit = Math.floor(this.keyAt * 13) % 18, fresh = now - this.keyAt < 0.18;
+      for (let i = 0; i < 18; i++) {
+        const on = fresh && i === lit; o.save(); if (on) { o.shadowColor = '#3ef3ff'; o.shadowBlur = 4; }
+        o.fillStyle = on ? '#3ef3ff' : 'rgba(110,200,255,0.28)'; o.fillRect(7 + 1.6 + (i % 9) * 3.3, y0 + 1.5 + Math.floor(i / 9) * 3, 2.6, 2.1); o.restore();
+      }
+      this.k.wpm += (this.wpm - this.k.wpm) * 0.15;
+      const record = this.best > 0 && this.peak > this.best + 0.5;
+      const label = `${Math.round(this.k.wpm)} WPM`, sub = record ? 'NEW BEST' : this.best > 0 ? `best ${Math.round(this.best)}` : 'typing';
+      o.font = '600 11px Bahnschrift, sans-serif'; const w1 = o.measureText(label).width;
+      o.font = '9px Bahnschrift, sans-serif'; const w2 = o.measureText(sub).width;
+      const w = w1 + 8 + w2 + 18, cx = 23, cy = y0 + 19;
+      o.save(); if (record) { o.shadowColor = 'rgba(255,224,122,0.6)'; o.shadowBlur = 10; }
+      o.fillStyle = '#0a101e'; o.strokeStyle = record ? 'rgba(255,224,122,0.6)' : 'rgba(110,200,255,0.24)';
+      o.beginPath(); o.roundRect(cx - w / 2, cy - 9, w, 18, 9); o.fill(); o.stroke(); o.restore();
+      o.textBaseline = 'middle'; o.font = '600 11px Bahnschrift, sans-serif'; o.fillStyle = '#dcefff'; o.fillText(label, cx - w / 2 + 9, cy + 0.5);
+      o.font = '9px Bahnschrift, sans-serif'; o.fillStyle = record ? '#ffe07a' : '#7d92af'; o.fillText(sub, cx - w / 2 + 9 + w1 + 8, cy + 0.5);
+      o.globalAlpha = 1;
+    }
   },
 };
+if (mc.onMusic) mc.onMusic((m) => fx.onMusic(m));
+if (mc.onTyping) mc.onTyping((d) => fx.onTyping(d));
+if (mc.onShake) mc.onShake(() => fx.onShake());
+setInterval(() => { if (!document.hidden) fx.antics(); }, 1000);
 
 // ---------------- AI health checks (shown when the backend provides mc.getHealth) ----------------
 // A small model looks at the stats at startup, under strain and after long fullscreen sessions; findings
@@ -316,25 +647,17 @@ const pet = {
   el: $('#pet'), eyes: $('#pet .eyes'),
   tx: 0, ty: 0, x: 0, y: 0, raf: 0,
   mood: 'calm',
-  normalSince: 0, rocket: false, rocketLo: 0, jollyTimer: 0, jollyEnd: 0,
+  normalSince: 0, jollyTimer: 0, jollyEnd: 0, lookOverride: null,
   refresh() {
     const s = state.stats;
     let mood = 'calm';
     const ramPct = s ? (s.mem.used / s.mem.total) * 100 : 0;
     const now = performance.now() / 1000, test = window.__petTest || '';
-    // rocket: on at 10 MB/s (either direction), off once it stays under 8 MB/s for 3 s
-    const net = s ? Math.max(s.net.down, s.net.up) : 0, MB = 1024 * 1024;
-    if (test === 'rocket') this.rocket = true;
-    else if (!s) this.rocket = false;
-    else if (net >= 10 * MB) { this.rocket = true; this.rocketLo = 0; }
-    else if (this.rocket && net < 8 * MB) { if (!this.rocketLo) this.rocketLo = now; else if (now - this.rocketLo > 3) this.rocket = false; }
-    else this.rocketLo = 0;
     // comfy: nothing wrong (easy load and memory, no open health warning, someone at the PC) for 10 min
     const normal = !!s && s.cpu < 60 && ramPct < 85 && !health.alertBad() && !state.speedRunning && state.userIdle <= 180;
     if (!normal) this.normalSince = 0; else if (!this.normalSince) this.normalSince = now;
     const comfy = test === 'comfy' || test.startsWith('jolly') || (this.normalSince && now - this.normalSince >= 600);
     if (state.claudeBusy) mood = 'think';
-    else if (this.rocket) mood = 'rocket';
     else if (state.speedRunning) mood = 'excited';
     else if (state.hover || state.mode !== 'collapsed') mood = 'happy';
     else if (s && (s.cpu > 88 || ramPct > 93)) mood = 'stressed';
@@ -347,7 +670,6 @@ const pet = {
       if (mood === 'comfy') this.jollyTimer = setTimeout(() => this.jolly(), 3000);
     }
     this.el.classList.toggle('collapsed', state.mode === 'collapsed');
-    if (mood === 'rocket' && state.mode === 'collapsed') rocket.start(); else rocket.stop();
     // calm colour drifts cyan -> violet with CPU load
     // Hue in 4 coarse steps so the colour (and its glow transition) only changes on real load shifts
     const step = s && mood === 'calm' ? Math.min(3, Math.floor(s.cpu / 20)) : -1;
@@ -380,6 +702,7 @@ const pet = {
     const k = Math.min(1, d / 260);
     let tx = (dx / d) * 3.6 * k, ty = (dy / d) * 2.2 * k;
     if (this.mood === 'think') { tx = 2.5; ty = -1.8; }
+    if (this.lookOverride) return; // an activity (looking around, typing) is steering the eyes
     // Ignore sub-pixel changes so distant mouse movement does not keep the window repainting
     if (Math.abs(tx - this.tx) < 0.4 && Math.abs(ty - this.ty) < 0.4) return;
     this.tx = tx; this.ty = ty;
@@ -684,6 +1007,7 @@ mc.onStats((s) => {
   $('#c-net .up span').textContent = fmtRate(s.net.up);
 
   // pet reactions
+  fx.onStats(s);
   const watch = health.watching();
   if (s.cpu > 90 && !watch) { if (!hotSince) hotSince = Date.now(); if (Date.now() - hotSince > 8000) say(`CPU is maxed out (${Math.round(s.cpu)}%). Check the Apps tab?`, 'cpu'); } else hotSince = 0;
   if (ramPct > 92 && !watch) say(`RAM is almost full: ${fmtBytes(s.mem.used)} of ${fmtBytes(s.mem.total)}`, 'ram');
@@ -885,7 +1209,9 @@ $('#app-list').addEventListener('click', async (e) => {
   clearTimeout(killArm.get(name)); killArm.delete(name);
   const g = [...appsData.apps, ...appsData.background].find((x) => x.name === name);
   if (!g) return;
-  const r = await mc.killProcs(g.pids);
+  // a refusal or failure must still reach the user (it used to vanish silently)
+  let r;
+  try { r = await mc.killProcs(g.pids); } catch (e) { r = { ok: false, message: e.message || String(e) }; }
   toast(r.ok ? `Ended ${name.replace(/\.exe$/i, '')}` : `Could not end ${name}: ${r.message.split('\n')[0]}`);
   loadApps();
 });
@@ -1019,6 +1345,7 @@ function applySettings(s) {
   renderHistory();
   if (s.speedHistory?.[0]) showResult(s.speedHistory[0]);
   if (typeof power !== 'undefined') power.fill();
+  document.body.classList.toggle('has-typing', s.platform === 'win32' && !!mc.onTyping);
   $('#set-health-desc').textContent = state.provider
     ? "At startup and when the PC is under strain (CPU pinned, RAM full, hot GPU, disk full), a small model (Haiku, or Codex's smallest) takes a quick look and suggests a fix. Fix it hands the job to the top model (Opus / Codex at high effort) in your permission mode."
     : 'At startup and when the PC is under strain (CPU pinned, RAM full, hot GPU, disk full), pop up a warning and log it. Connect Claude Code or Codex for AI checks and one-click fixes.';
@@ -1811,7 +2138,10 @@ function tickClock() {
 setInterval(tickClock, 10000); tickClock();
 
 // ---------------- idle (fullscreen) ----------------
-mc.onIdle((idle) => { if (idle) { setMode('collapsed'); hideBubble(); } });
+mc.onIdle((idle) => {
+  if (idle) { setMode('collapsed'); hideBubble(); }
+  if (fx.on()) fx.startAct(idle ? 'squish' : 'unsquish', idle ? 10 : 1.9);
+});
 
 // ---------------- boot ----------------
 (async () => {

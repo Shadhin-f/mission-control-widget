@@ -95,5 +95,9 @@
     onCleaner: on('cleaner:progress'),
     onAi: on('ai'),
     onHealth: on('health'),
+    // the pet's activities (the renderer uses them only when these exist)
+    onMusic: on('music'),
+    onTyping: on('typing'),
+    onShake: on('shake'),
   };
 })();

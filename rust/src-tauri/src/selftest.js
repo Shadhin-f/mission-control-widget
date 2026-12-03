@@ -46,6 +46,20 @@
   await rec('getCredits', async () => { const c = await mc.getCredits(false); return { repo: c.repo, error: c.error, people: c.people.map((p) => `${p.login}(${p.commits})`) }; });
   await rec('openUrl(non-GitHub rejects)', () => mc.openUrl('https://example.com/'));
   await rec('tabs', () => [...document.querySelectorAll('.tab')].filter((t) => t.offsetWidth).map((t) => `${t.dataset.tab}:${t.offsetWidth}`).concat(`tabsRight:${Math.round(document.querySelector('.tabs').getBoundingClientRect().right)}`, `toolsLeft:${Math.round(document.querySelector('#tabs .tools').getBoundingClientRect().left)}`));
+  if (window.__MC_SELFTEST_KILL) {
+    // End a harmless test group the way the Apps tab does, with one member that has already exited
+    await rec('killProcs(test group)', async () => {
+      const name = window.__MC_SELFTEST_KILL.toLowerCase();
+      const find = async () => { const r = await mc.listProcs(); return [...r.apps, ...r.background].find((g) => g.name.toLowerCase() === name); };
+      const g = await find();
+      if (!g) return 'test group not running';
+      let result;
+      try { result = await mc.killProcs([...g.pids, 4000000]); } catch (e) { result = { rejected: e.message }; }
+      await new Promise((r) => setTimeout(r, 1500));
+      const left = await find();
+      return { pidsSent: g.pids.length + 1, result, stillRunning: left ? left.pids.length : 0 };
+    });
+  }
   await rec('killProcs(protected rejects)', async () => { const r = await mc.listProcs(); const g = r.background.find((x) => x.protected); return mc.killProcs(g ? g.pids.slice(0, 1) : [4]); });
   if (window.__MC_SELFTEST_SPEED) {
     await rec('runSpeedTest', async () => { let n = 0; mc.onSpeed(() => n++); const r = await mc.runSpeedTest(); return { ...r, progressEvents: n }; });

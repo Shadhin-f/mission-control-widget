@@ -5,8 +5,8 @@ developer tools to use them.
 
 | File | For | Size |
 | --- | --- | --- |
-| `Mission Control_1.2.0_x64-setup.exe` | Windows 10 / 11, 64-bit: the Tauri Rust edition, with AI health checks, the Power and Credits tabs and the Extreme mode dock | 2.1 MB |
-| `Mission Control_1.2.0_aarch64.dmg` | macOS 12+ on Apple Silicon (M1 and later): the Tauri Rust edition | 2.9 MB |
+| `Mission Control_1.5.0_x64-setup.exe` | Windows 10 / 11, 64-bit: the Tauri Rust edition 1.5.0, with the livelier pet, AI health checks, the Power and Credits tabs and the Extreme mode dock | 2.1 MB |
+| `Mission Control_1.5.0_aarch64.dmg` | macOS 12+ on Apple Silicon (M1 and later): the Tauri Rust edition 1.5.0 | 2.9 MB |
 | `Mission Control Native_1.5.0_aarch64.dmg` | macOS 12+ on Apple Silicon: the **pure Rust edition**, built and smoke-tested locally on an Apple M4 Mac | 3.8 MB |
 | `Mission Control Native_1.5.0_x64-setup.exe` | Windows 10 / 11, 64-bit: the [pure Rust edition](../rust-native/README.md) (no web view) | 4.1 MB |
 
@@ -14,7 +14,7 @@ There is no Intel Mac build yet. On an Intel Mac, build from source (see the mai
 
 ## Windows
 
-1. Download `Mission Control_1.2.0_x64-setup.exe` and run it. It installs for your user account
+1. Download `Mission Control_1.5.0_x64-setup.exe` and run it. It installs for your user account
    only, so no admin rights are needed. Over an earlier version it updates in place, keeping your
    settings.
 2. Windows SmartScreen may say it "protected your PC", because the installer isn't code-signed.
@@ -27,7 +27,7 @@ doesn't, the installer downloads it during setup.
 
 ## macOS (Apple Silicon)
 
-1. Download `Mission Control_1.2.0_aarch64.dmg`, open it and drag **Mission Control** into
+1. Download `Mission Control_1.5.0_aarch64.dmg`, open it and drag **Mission Control** into
    **Applications** (replacing an older copy if you have one).
 2. The app isn't notarized by Apple. The first time, Control-click it in Applications and choose
    **Open**, or open it and then click **Open Anyway** in
@@ -51,9 +51,9 @@ The Tauri macOS installer above was produced by CI (the `Rust edition` workflow 
 
 ```
 13b50f443a1e99a08b5ce2f45e73be712b259b886a8d8374701dc59e7d707988  Mission Control Native_1.5.0_aarch64.dmg
-c314e2ae26df4bc36e86b22a3d08b66c786e36cf2729bb519613003f86837946  Mission Control_1.2.0_x64-setup.exe
+4988926f79ed15abf2210d5442b5ddcacf0535025e101c3b79c039a5047aff1f  Mission Control_1.5.0_x64-setup.exe
 5acdc6a7a7a9daab2a707c7d4ac5cd28c1210ee178139793f274c24e9daec987  Mission Control Native_1.5.0_x64-setup.exe
-51ea37754d219454aa0c284809f8b87135a582acb527cd6856aeb782df365879  Mission Control_1.2.0_aarch64.dmg
+142627c51a4089194e964b1e64fd72d229017d1080384020b7e603b6cbf3a6eb  Mission Control_1.5.0_aarch64.dmg
 ```
 
 To check a download on Windows, run `Get-FileHash <file>` in PowerShell. On a Mac, run

@@ -23,6 +23,65 @@ mod app {
 }
 #[path = "../../../rust-native/src/power.rs"]
 mod power;
+/// What's playing (media session + output level, with beat detection), for the pet's music dances
+#[path = "../../../rust-native/src/media.rs"]
+mod media;
+/// Typing speed: counts key-press times only (never which keys), while "Typing speed" is on
+#[path = "../../../rust-native/src/keys.rs"]
+mod keys;
+
+/// Pointer-shake detection, ported from the pure Rust edition's pointer.rs: many big swings back and
+/// forth covering a lot of ground within about 1.6 s (in physical pixels, scaled to the display).
+#[derive(Default)]
+struct Shake {
+    trail: std::collections::VecDeque<(std::time::Instant, f64, f64)>,
+    cooldown: Option<std::time::Instant>,
+}
+
+impl Shake {
+    fn busy(&self) -> bool {
+        self.trail.len() > 1
+    }
+
+    /// True when a shake has just happened.
+    fn feed(&mut self, now: std::time::Instant, x: f64, y: f64, scale: f64) -> bool {
+        if !self.trail.back().is_some_and(|(_, px, py)| (px - x).abs() < 0.5 && (py - y).abs() < 0.5) {
+            self.trail.push_back((now, x, y));
+        }
+        while self.trail.front().is_some_and(|(t, _, _)| now.duration_since(*t).as_secs_f32() > 1.6) {
+            self.trail.pop_front();
+        }
+        if self.cooldown.is_some_and(|t| now.duration_since(t).as_secs_f32() < 2.5) || self.trail.len() < 12 {
+            return false;
+        }
+        // direction reversals of big moves on each axis, and the distance covered (small wiggles and
+        // normal pointing don't count)
+        let min_step = 40.0 * scale;
+        let (mut rev, mut dist) = (0u32, 0.0f64);
+        let pts: Vec<_> = self.trail.iter().collect();
+        for axis in 0..2 {
+            let (mut last_sign, mut acc) = (0i8, 0.0f64);
+            for w in pts.windows(2) {
+                acc += if axis == 0 { w[1].1 - w[0].1 } else { w[1].2 - w[0].2 };
+                if acc.abs() >= min_step {
+                    let sign = if acc > 0.0 { 1 } else { -1 };
+                    if last_sign != 0 && sign != last_sign {
+                        rev += 1;
+                    }
+                    last_sign = sign;
+                    dist += acc.abs();
+                    acc = 0.0;
+                }
+            }
+        }
+        if rev >= 10 && dist >= 2800.0 * scale {
+            self.trail.clear();
+            self.cooldown = Some(now);
+            return true;
+        }
+        false
+    }
+}
 /// Extreme mode's centred dock (replaces the taskbar), drawn on its own thread
 #[cfg(windows)]
 #[path = "../../../rust-native/src/dock.rs"]
@@ -118,6 +177,10 @@ impl App {
         s.insert("ai".into(), json!({ "claude": self.claude.found(), "codex": self.codex.found() }));
         s.insert("codexEditorAvailable".into(), json!(self.codex.editor_exe.lock().unwrap().is_some()));
         s.insert("platform".into(), json!(if cfg!(target_os = "macos") { "darwin" } else { "win32" }));
+        // typing speed is on unless turned off (as in the pure Rust edition)
+        if !s.get("typingMeter").is_some_and(|v| v.is_boolean()) {
+            s.insert("typingMeter".into(), json!(true));
+        }
         Value::Object(s)
     }
 
@@ -185,15 +248,24 @@ impl App {
         let me = self.clone();
         tauri::async_runtime::spawn(async move {
             let mut last = (f64::NAN, f64::NAN);
+            let mut shake = Shake::default();
+            let mut last_emit = std::time::Instant::now();
             while me.cursor_gen.load(Ordering::SeqCst) == gen {
                 if let Ok(p) = me.handle.cursor_position() {
-                    if (p.x, p.y) != last {
+                    let scale = me.main().and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+                    // shaking the pointer makes the pet dizzy (then cross)
+                    if shake.feed(std::time::Instant::now(), p.x, p.y, scale) {
+                        me.emit("shake", ());
+                    }
+                    // the page gets the position at most ~20 times a second, as before
+                    if (p.x, p.y) != last && last_emit.elapsed() >= Duration::from_millis(45) {
                         last = (p.x, p.y);
-                        let scale = me.main().and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+                        last_emit = std::time::Instant::now();
                         me.emit("cursor", json!({ "x": (p.x / scale).round(), "y": (p.y / scale).round() }));
                     }
                 }
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                // sample faster while the pointer is moving, so a shake's quick swings are caught
+                tokio::time::sleep(Duration::from_millis(if shake.busy() { 16 } else { 50 })).await;
             }
         });
     }
@@ -211,10 +283,17 @@ impl App {
         }
         self.stop_work();
         *self.idle_since.lock().unwrap() = Some(std::time::Instant::now());
+        // the pet gets squished flat first; the window steps aside 0.9 s later (as in the pure Rust edition)
         self.emit("idle", true);
-        if let Some(w) = self.main() {
-            self.hide(&w);
-        }
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(900)).await;
+            if me.idle.load(Ordering::SeqCst) {
+                if let Some(w) = me.main() {
+                    me.hide(&w);
+                }
+            }
+        });
         #[cfg(windows)]
         self.dock.send(dock::Msg::Idle(true));
         self.update_tray();
@@ -288,6 +367,7 @@ impl App {
                     }
                 });
             }
+            "typingMeter" => keys::set_enabled(cfg!(windows) && value != Value::Bool(false)),
             "codexFromEditor" => {
                 self.codex.reset();
                 self.codex.detect(truthy);
@@ -899,6 +979,52 @@ pub fn run() {
             // Power readings run on their own thread for as long as the app runs (also while idle)
             let _ = st.power.set(power::PowerMon::start(st.clone()));
             app.manage(st.clone());
+            // ---- the pet's music and typing feeds ----
+            keys::set_enabled(cfg!(windows) && st.get("typingMeter") != Value::Bool(false));
+            {
+                // what's playing: genre, level and beat timing ~20 times a second while music plays
+                let media = media::spawn();
+                let h = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut was = false;
+                    loop {
+                        let mut m = media.lock().map(|m| m.clone()).unwrap_or_default();
+                        // dev: MC_MUSIC_TEST=<genre> pretends that genre is playing at 120 bpm (no audio needed)
+                        if let Ok(g) = std::env::var("MC_MUSIC_TEST") {
+                            let beat = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) % 0.5) as f32;
+                            m.playing = true;
+                            m.genre = match g.as_str() { "electronic" => media::Genre::Electronic, "rock" => media::Genre::Rock, "hiphop" => media::Genre::HipHop, "chill" => media::Genre::Chill, "classical" => media::Genre::Classical, "sad" => media::Genre::Sad, _ => media::Genre::Pop };
+                            m.level = 0.5;
+                            m.last_beat = Some(std::time::Instant::now() - std::time::Duration::from_secs_f32(beat));
+                            m.beat_gap = 0.5;
+                        }
+                        if m.playing || was {
+                            let genre = format!("{:?}", m.genre).to_lowercase();
+                            let _ = h.emit("music", json!({ "playing": m.playing, "genre": genre, "level": m.level, "beatAge": m.beat_age().min(99.0), "beatGap": m.beat_gap }));
+                        }
+                        was = m.playing;
+                        tokio::time::sleep(Duration::from_millis(if m.playing { 50 } else { 500 })).await;
+                    }
+                });
+            }
+            {
+                // typing: the ages of recent key presses (never which keys), while someone is typing
+                let h = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut active = false;
+                    loop {
+                        let times = keys::recent(15.0);
+                        let kn = keys::now();
+                        let recent = times.last().is_some_and(|t| kn - t < 20.0);
+                        if recent || active {
+                            let ages: Vec<f64> = times.iter().map(|t| ((kn - t) * 1000.0).round() / 1000.0).collect();
+                            let _ = h.emit("typing", json!({ "ages": ages }));
+                        }
+                        active = recent;
+                        tokio::time::sleep(Duration::from_millis(if recent { 150 } else { 600 })).await;
+                    }
+                });
+            }
             {
                 // the health watch reads every stats sample the interface gets
                 use tauri::Listener;
@@ -1009,9 +1135,10 @@ pub fn run() {
                 let w = win.clone();
                 let speed = std::env::var_os("MC_SELFTEST_SPEED").is_some();
                 let chat = std::env::var("MC_SELFTEST_CHAT").ok();
+                let kill = std::env::var("MC_SELFTEST_KILL").ok();
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_secs(4)).await;
-                    let flags = format!("window.__MC_SELFTEST_SPEED = {speed}; window.__MC_SELFTEST_CHAT = {};", serde_json::to_string(&chat).unwrap());
+                    let flags = format!("window.__MC_SELFTEST_SPEED = {speed}; window.__MC_SELFTEST_CHAT = {}; window.__MC_SELFTEST_KILL = {};", serde_json::to_string(&chat).unwrap(), serde_json::to_string(&kill).unwrap());
                     let _ = w.eval(format!("{flags}\n{}", include_str!("selftest.js")));
                 });
             }

@@ -704,7 +704,7 @@ body.has-health #health-pop { display: block; }
 .hp-det { border: 1px solid var(--line-2); }
 .hp-det:hover { background: rgba(62, 243, 255, .08); border-color: rgba(62, 243, 255, .45); }
 
-/* ---------------- pet: comfy (all calm for 10 min), jolly bits, and the rocket ride ---------------- */
+/* ---------------- pet: comfy (all calm for 10 min) and its jolly bits ---------------- */
 #pet.comfy { --pc: #5dffc4; }
 #pet.comfy .eye { height: 5px; width: 7px; background: transparent; border: 2px solid var(--pc); border-bottom: 0; border-radius: 6px 6px 0 0; box-shadow: 0 -2px 6px -2px var(--pc); }
 #pet.comfy .cheek { opacity: .8; }
@@ -730,11 +730,24 @@ body.has-health #health-pop { display: block; }
 .sparkles i:nth-child(1) { --a: 17deg; } .sparkles i:nth-child(2) { --a: 77deg; } .sparkles i:nth-child(3) { --a: 137deg; }
 .sparkles i:nth-child(4) { --a: 197deg; } .sparkles i:nth-child(5) { --a: 257deg; } .sparkles i:nth-child(6) { --a: 317deg; }
 @keyframes sparkle { 0% { opacity: 1; transform: rotate(var(--a)) translateX(22px) rotate(calc(-1 * var(--a))) scale(1.4); } 100% { opacity: 0; transform: rotate(var(--a)) translateX(34px) rotate(calc(-1 * var(--a))) scale(.3); } }
-#pet.rocket { --pc: #ffb547; }
-#pet.rocket .pet-halo { animation: halo .6s ease-in-out infinite !important; }
-#pet.rocket .pet-float { animation: rumble .12s linear infinite !important; }
-@keyframes rumble { 0% { transform: translate(.6px, -1.5px); } 50% { transform: translate(-.6px, -.9px); } 100% { transform: translate(.6px, -1.5px); } }
-#pet.rocket .eye { height: 10px; width: 6px; }
-#pet.rocket .fin.l { transform: rotate(28deg); animation: fin-flap-l .2s ease-in-out infinite; } #pet.rocket .fin.r { transform: rotate(-28deg); animation: fin-flap-r .2s ease-in-out infinite; }
-.pet-rocket { position: absolute; left: -57px; top: -30px; width: 160px; height: 150px; pointer-events: none; opacity: 0; transform: translateY(26px); transition: opacity .3s, transform .5s var(--spring); }
-#pet.rocket.collapsed .pet-rocket { opacity: 1; transform: none; }
+
+/* ---------------- pet activities (music, typing, shakes, squeeze, antics; Rust editions) ---------------- */
+.pet-fx { position: absolute; left: -57px; top: -30px; width: 160px; height: 150px; pointer-events: none; }
+.pet-face { position: absolute; left: -14px; top: -14px; width: 74px; height: 72px; pointer-events: none; }
+/* an activity drives the body: the mood's idle bob and jolly moves step aside meanwhile */
+#pet.fx-on .pet-float { animation: none !important; transition: none; }
+#pet.fx-on .fin { animation: none !important; transition: transform .08s linear; }
+#pet.fx-eyes-hide .eye { opacity: 0; }
+#pet.fx-happy .eye { height: 5px; width: 7px; background: transparent; border: 2px solid var(--pc); border-bottom: 0; border-radius: 6px 6px 0 0; box-shadow: 0 -2px 6px -2px var(--pc); }
+#pet.fx-sleepy .eye { height: 2px !important; width: 7px; opacity: .6; box-shadow: none; }
+/* network speed: the eyes glow brighter at 10 / 20 / 40 MB/s */
+#pet.glow-1 .eye { box-shadow: 0 0 9px var(--pc), 0 0 2px #fff inset; }
+#pet.glow-2 .eye { box-shadow: 0 0 12px var(--pc), 0 0 22px color-mix(in srgb, var(--pc) 60%, transparent), 0 0 2px #fff inset; }
+#pet.glow-3 .eye { box-shadow: 0 0 14px var(--pc), 0 0 30px var(--pc), 0 0 3px #fff inset; animation: eye-flare 1.1s ease-in-out infinite; }
+#pet.glow-1 .pet-halo { opacity: .3; } #pet.glow-2 .pet-halo { opacity: .38; } #pet.glow-3 .pet-halo { opacity: .48; }
+@keyframes eye-flare { 50% { filter: brightness(1.35); } }
+/* typing speed toggle, Windows Rust editions only */
+.typing-only { display: none; }
+body.has-typing .typing-only { display: flex; }
+/* no clock in the tab bar (Windows already shows one), as in the pure Rust edition */
+body.many-tabs #clock { display: none; }
