@@ -21,6 +21,7 @@ pub fn defaults() -> Settings {
         "extremeBackup": null,
         "speedHistory": [],
         "healthChecks": true,
+        "typingMeter": cfg!(windows),
     });
     match v {
         Value::Object(m) => m,

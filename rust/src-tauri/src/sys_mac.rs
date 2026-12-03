@@ -16,22 +16,49 @@ fn quote(v: &str) -> String {
     serde_json::to_string(v).unwrap()
 }
 
-async fn media_state() -> Value {
-    // Check running apps first, so polling never launches a player or prompts for unrelated apps.
+pub(crate) async fn media_state() -> Value {
+    // Poll only players already running. Never launches a player or records system audio.
     let running = run("/bin/ps", &["-axo", "comm="], 5000).await.out;
+    let mut paused = Value::Null;
     for app in ["Spotify", "Music"] {
         let suffix = format!("/{app}.app/Contents/MacOS/{app}");
-        if !running.lines().any(|p| p.ends_with(&suffix)) {
-            continue;
-        }
-        let script = format!("tell application \"{app}\"\nreturn (player state as text) & linefeed & (name of current track) & linefeed & (artist of current track)\nend tell");
+        if !running.lines().any(|p| p.ends_with(&suffix)) { continue; }
+        let extra = if app == "Music" {
+            "try\nset g to genre of current track\nend try\ntry\nset b to bpm of current track as text\nend try"
+        } else { "" };
+        let script = format!("tell application \"{app}\"\nset g to \"\"\nset b to \"0\"\n{extra}\nset sep to ASCII character 31\nreturn (player state as text) & sep & (name of current track) & sep & (artist of current track) & sep & g & sep & b\nend tell");
         if let Ok(out) = apple(&script).await {
-            let mut it = out.split('\n');
-            let status = it.next().unwrap_or("");
-            return json!({ "app": app, "title": it.next().unwrap_or(""), "artist": it.next().unwrap_or(""), "status": if status == "playing" { "Playing" } else { "Paused" } });
+            let state = parse_media(app, &out);
+            if state["status"] == "Playing" { return state; }
+            if paused.is_null() { paused = state; }
         }
     }
-    Value::Null
+    paused
+}
+
+fn parse_media(app: &str, out: &str) -> Value {
+    let fields: Vec<_> = out.split('\u{1f}').collect();
+    if fields.len() < 5 { return Value::Null; }
+    json!({"app":app, "status":if fields[0] == "playing" { "Playing" } else { "Paused" },
+        "title":fields[1], "artist":fields[2], "genre":fields[3],
+        "bpm":fields[4].trim().parse::<f64>().ok().filter(|b| b.is_finite() && (30.0..=300.0).contains(b))})
+}
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+    #[test]
+    fn parses_metadata_and_missing_tempo() {
+        let m = parse_media("Music", "playing\u{1f}Title\nline 2\u{1f}Artist\u{1f}Rock\u{1f}120");
+        assert_eq!(m["status"], "Playing");
+        assert_eq!(m["title"], "Title\nline 2");
+        assert_eq!(m["bpm"], 120.0);
+        let m = parse_media("Spotify", "paused\u{1f}Song\u{1f}Artist\u{1f}\u{1f}0");
+        assert_eq!(m["status"], "Paused");
+        assert!(m["bpm"].is_null());
+        assert!(parse_media("Music", "error").is_null());
+        assert!(parse_media("Music", "playing\u{1f}a\u{1f}b\u{1f}c\u{1f}NaN")["bpm"].is_null());
+    }
 }
 
 pub async fn sys_helper(cmd: String, a: Value) -> Result<Value, String> {

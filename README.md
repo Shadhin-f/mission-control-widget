@@ -2,6 +2,8 @@
 
 **macOS support:** The macOS backend is implemented in `src/macos`. See [MACOS.md](MACOS.md) for setup, feature coverage and permission requirements.
 
+**Native Mac 1.5.0:** the [pure Rust edition](rust-native/README.md#macos-150) now includes the latest pet reactions, opt-in typing speed, Music/Spotify animations and Mac-aware health checks. Download the Apple Silicon installer from [installers](installers/README.md).
+
 **Rust edition:** [`rust/`](rust/README.md) holds a Tauri build with the backend rewritten in Rust. It runs the same
 interface and features in a 5 MB app instead of Electron's ~300 MB. **Just want to install it?** Ready-made installers for
 Windows and Apple Silicon Macs are in [`installers/`](installers/README.md); no developer tools needed.

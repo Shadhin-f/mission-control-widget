@@ -7,7 +7,7 @@ developer tools to use them.
 | --- | --- | --- |
 | `Mission Control_1.2.0_x64-setup.exe` | Windows 10 / 11, 64-bit: the Tauri Rust edition, with AI health checks, the Power and Credits tabs and the Extreme mode dock | 2.1 MB |
 | `Mission Control_1.2.0_aarch64.dmg` | macOS 12+ on Apple Silicon (M1 and later): the Tauri Rust edition | 2.9 MB |
-| `Mission Control Native_1.0.0_aarch64.dmg` | macOS 12+ on Apple Silicon: the **pure Rust edition**, built and smoke-tested locally on an Apple M4 Mac | 3.5 MB |
+| `Mission Control Native_1.5.0_aarch64.dmg` | macOS 12+ on Apple Silicon: the **pure Rust edition**, built and smoke-tested locally on an Apple M4 Mac | 3.8 MB |
 | `Mission Control Native_1.5.0_x64-setup.exe` | Windows 10 / 11, 64-bit: the [pure Rust edition](../rust-native/README.md) (no web view) | 4.1 MB |
 
 There is no Intel Mac build yet. On an Intel Mac, build from source (see the main README).
@@ -37,16 +37,20 @@ doesn't, the installer downloads it during setup.
 
 ### Pure Rust edition (Apple Silicon)
 
-For the native egui app with no webview, download **`Mission Control Native_1.0.0_aarch64.dmg`** instead. Open the image and drag **Mission Control Native** to Applications. Its bundle identifier is `com.missioncontrol.widget.native`; it is distinct from the Tauri app above. The local build is ad-hoc signed, not notarized.
+For the native egui app with no webview, download **`Mission Control Native_1.5.0_aarch64.dmg`** instead. Open the image and drag **Mission Control Native** to Applications. Its bundle identifier is `com.missioncontrol.widget.native`; it is distinct from the Tauri app above. The local build is ad-hoc signed, not notarized.
 
-This installer was compiled from `rust-native` and tested on an Apple M4 running macOS 27.0.1. The Mac build includes the Power tab with battery/adapter telemetry, cost projections, history and calibration; component and wall-power estimates are labelled. Six regression tests passed. Checks covered bundle/helper signatures, seven read-only native queries, all eleven UI screens (including Power) and normal exit with isolated settings and startup disabled. Older macOS versions, Intel hardware, destructive controls and AI message sending were not run-tested. Reproduce the build and smoke checks with the [native edition instructions](../rust-native/README.md#build-from-source).
+Version **1.5.0** brings the latest Windows pet behavior to Mac: music styles, opt-in typing speed, pointer-shake reactions, network glow, fullscreen squish, idle gestures, comfy moods and health checks. Network glow replaces the older rocket ride, matching Windows 1.5. Music uses Music/Spotify metadata and track BPM or an estimated tempo, without recording audio. Typing requires Input Monitoring and starts off; only timestamps are retained. Health and fix prompts identify macOS. Read-only installer volumes no longer trigger disk-pressure warnings, and pet-only hover has room for readable stats without an AI CLI.
+
+This installer was compiled from `rust-native` and tested on an Apple M4 running macOS 27.0.1. **16 regression tests passed**, as did the shared Tauri backend compilation. Checks covered bundle/helper signatures, seven read-only native queries, all eleven UI screens, power history across restart and nine pet/health/hover fixture cases. Test settings were isolated; startup, AI requests and keyboard capture were disabled. Music's AppleScript compiled successfully. The Power tab retains battery/adapter telemetry, cost projections, history and calibration, with estimates labelled.
+
+Live Input Monitoring capture, Music/Spotify Automation grants, AI responses, destructive controls, Windows execution, Intel hardware and older macOS releases were not run-tested. The installer is ad-hoc signed and not notarized. Reproduce the build and checks with the [native edition instructions](../rust-native/README.md#build-from-source).
 
 The Tauri macOS installer above was produced by CI (the `Rust edition` workflow on GitHub's macOS runner) and has not been hand-tested on a Mac. The Tauri Windows installer was built and tested on Windows 11.
 
 ## Checksums (SHA-256)
 
 ```
-8d1234607d980d8ef31ce0bc0ed8d315cfa88000869335579697876f0c48a8f9  Mission Control Native_1.0.0_aarch64.dmg
+13b50f443a1e99a08b5ce2f45e73be712b259b886a8d8374701dc59e7d707988  Mission Control Native_1.5.0_aarch64.dmg
 c314e2ae26df4bc36e86b22a3d08b66c786e36cf2729bb519613003f86837946  Mission Control_1.2.0_x64-setup.exe
 5acdc6a7a7a9daab2a707c7d4ac5cd28c1210ee178139793f274c24e9daec987  Mission Control Native_1.5.0_x64-setup.exe
 51ea37754d219454aa0c284809f8b87135a582acb527cd6856aeb782df365879  Mission Control_1.2.0_aarch64.dmg

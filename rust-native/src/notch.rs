@@ -193,7 +193,7 @@ fn refresh_pet(app: &mut App) {
     let ram = if s.is_null() { 0.0 } else { s["mem"]["used"].as_f64().unwrap_or(0.0) / s["mem"]["total"].as_f64().unwrap_or(1.0).max(1.0) * 100.0 };
     let cpu = s["cpu"].as_f64().unwrap_or(0.0);
     let now = app.now;
-    // dev: MC_PET_TEST=rocket|comfy holds that mood, to see the animations
+    // dev: MC_PET_TEST=comfy holds that mood, to see the animations
     let test = std::env::var("MC_PET_TEST").unwrap_or_default();
     // comfy: nothing wrong (load and memory easy, no open health warning, someone at the PC) for 10 min
     let alert_bad = app.health.alert.and_then(|i| app.health.get(i)).is_some_and(|e| e.status == "warn" || e.status == "critical");
@@ -288,7 +288,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, hits: &mut Vec<Rect>) {
     let (mut tw, th) = match app.mode {
         Mode::Panel => (780.0, app.panel_target_h()),
         Mode::Chat => (740.0, 600.0),
-        Mode::Collapsed if hover => (if no_ai { 440.0 } else { 720.0 }, 92.0),
+        Mode::Collapsed if hover => (if no_ai && !pet_only { 440.0 } else { 720.0 }, 92.0),
         Mode::Collapsed => (if no_ai { 420.0 } else { 700.0 }, 46.0),
     };
     let hidden_sides = pet_only && app.mode == Mode::Collapsed && !hover;

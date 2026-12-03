@@ -89,7 +89,7 @@ fn log_file() -> PathBuf {
     dir.join("health-log.json")
 }
 
-const SYSTEM: &str = "You are the health checker inside a PC monitoring widget. You get a JSON snapshot of the computer's live stats and the reason the check ran. Decide whether anything needs the user's attention: overheating, memory pressure, a runaway or stuck process, a nearly full disk, sustained full load that isn't from something the user is obviously running, or anything else abnormal. Be factual: use only the numbers given and never invent readings. Heavy load from a game, render, compile or download the user is running is normal unless temperatures or memory are at risk. Reply with only one JSON object and nothing else: {\"status\":\"ok|warn|critical\",\"title\":\"at most 60 characters\",\"summary\":\"at most 160 characters, plain words, cite the key numbers\",\"action\":\"one thing the user could do, at most 100 characters, or empty\",\"fix\":\"if an AI agent with PowerShell on this PC could safely fix or relieve it, a precise instruction for that agent; otherwise empty\"}";
+const SYSTEM: &str = "You are the health checker inside a PC monitoring widget. You get a JSON snapshot of the computer's live stats and the reason the check ran. Decide whether anything needs the user's attention: overheating, memory pressure, a runaway or stuck process, a nearly full disk, sustained full load that isn't from something the user is obviously running, or anything else abnormal. Be factual: use only the numbers given and never invent readings. Heavy load from a game, render, compile or download the user is running is normal unless temperatures or memory are at risk. Reply with only one JSON object and nothing else: {\"status\":\"ok|warn|critical\",\"title\":\"at most 60 characters\",\"summary\":\"at most 160 characters, plain words, cite the key numbers\",\"action\":\"one thing the user could do, at most 100 characters, or empty\",\"fix\":\"if an AI agent with this computer's native shell (zsh on macOS, PowerShell on Windows) could safely fix or relieve it, a precise instruction for that agent; otherwise empty\"}";
 
 impl Health {
     fn ensure_loaded(&mut self) {
@@ -343,7 +343,7 @@ fn start(app: &mut App, kind: &str, title: String, summary: String) {
         let procs = tokio::task::spawn_blocking(top_processes).await.unwrap_or_default();
         snap["topCpu"] = procs.0;
         snap["topMemory"] = procs.1;
-        let prompt = format!("Snapshot:\n{}", serde_json::to_string_pretty(&snap).unwrap_or_default());
+        let prompt = format!("Operating system: {}. Use commands appropriate to this OS.\nSnapshot:\n{}", std::env::consts::OS, serde_json::to_string_pretty(&snap).unwrap_or_default());
         let reply = if prov == "codex" { be.codex.quick(&format!("{SYSTEM}\n\n{prompt}"), 90).await } else { be.claude.quick(SYSTEM, &prompt, 60).await };
         crate::backend::emit("health", json!({ "id": id, "reply": reply, "snap": snap }));
     });
@@ -470,12 +470,13 @@ pub fn fix(app: &mut App, id: u64) {
     }
     let snap = serde_json::to_string(&e.snap).unwrap_or_default();
     let prompt = format!(
-        "Mission Control's health check found a problem on this PC and I pressed \"Fix it\".\n\nFinding: {}. {}\nSuggested: {}\nTask: {}\n\nSnapshot when it was found: {}\n\nCheck the current state first (it may have changed), then fix or relieve the problem. Keep it safe: say exactly what you will do and ask me before closing apps that may have unsaved work, deleting anything, or changing system settings. Finish with one line on what changed.",
+        "Mission Control's health check found a problem on this PC and I pressed \"Fix it\".\n\nFinding: {}. {}\nSuggested: {}\nTask: {}\n\nSnapshot when it was found: {}\nOperating system: {}. Use commands appropriate to this OS.\n\nCheck the current state first (it may have changed), then fix or relieve the problem. Keep it safe: say exactly what you will do and ask me before closing apps that may have unsaved work, deleting anything, or changing system settings. Finish with one line on what changed.",
         e.title,
         e.summary,
         if e.action.is_empty() { "-" } else { &e.action },
         if e.fix.is_empty() { "Find the cause and resolve it." } else { &e.fix },
-        snap
+        snap,
+        std::env::consts::OS
     );
     app.new_chat(String::new());
     if prov == "codex" {

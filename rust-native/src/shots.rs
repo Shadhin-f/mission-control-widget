@@ -48,6 +48,7 @@ impl Shots {
         match name.as_str() {
             "collapsed" => app.set_mode(Mode::Collapsed),
             "hover" => {
+                app.hide_bubble(); // Match real hover, which dismisses speech before showing actions.
                 app.shell_hover = true;
                 app.hover_raw = true;
             }

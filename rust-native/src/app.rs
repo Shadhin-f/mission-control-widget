@@ -604,8 +604,8 @@ impl App {
     // ---------------- settings ----------------
     pub fn apply_settings(&mut self, s: Value) {
         self.settings = s;
-        // typing speed (Windows): on unless turned off in Settings
-        crate::keys::set_enabled(cfg!(windows) && self.settings["typingMeter"] != false);
+        // Windows defaults on; macOS requires explicit opt-in and Input Monitoring.
+        crate::keys::set_enabled(self.settings["typingMeter"].as_bool().unwrap_or(cfg!(windows)));
         self.apply_ai();
         if let Some(h) = self.settings["speedHistory"].as_array().and_then(|a| a.first()).cloned() {
             if self.speed.result.is_null() {

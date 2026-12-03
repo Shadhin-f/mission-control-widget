@@ -23,6 +23,8 @@ contents = bundle / 'Contents'
 info = plistlib.loads((contents / 'Info.plist').read_bytes())
 assert info['CFBundleIdentifier'] == 'com.missioncontrol.widget.native'
 assert info['LSUIElement'] is True
+assert info['CFBundleShortVersionString'] == '1.5.0'
+assert info['CFBundleVersion'] == '1.5.0'
 exe = contents / 'MacOS' / info['CFBundleExecutable']
 helper = contents / 'Resources/MissionControlHelper.app/Contents/MacOS/helper'
 subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(bundle)], check=True)
@@ -35,9 +37,9 @@ for cmd, field in [('power', 'gpus'), ('state', 'audio'), ('gpu', 'name'), ('win
     print(f'PASS helper {cmd}')
 with tempfile.TemporaryDirectory(prefix='mission-control-native-test-') as profile:
     # Exercise cost projections using a test tariff, without changing the user's preferences.
-    (Path(profile) / 'settings.json').write_text(json.dumps({'powerPrice': 1.0, 'powerHours': 8.0}))
-    env = {**os.environ, 'MC_SETTINGS_DIR': profile, 'MC_NO_LOGIN': '1', 'MC_DIAG': '1',
-           'MC_SHOTS': str(report), 'MC_DEV_QUIT_AFTER': '55'}
+    (Path(profile) / 'settings.json').write_text(json.dumps({'powerPrice': 1.0, 'powerHours': 8.0, 'healthChecks': False, 'typingMeter': False}))
+    env = {**os.environ, 'MC_SETTINGS_DIR': profile, 'MC_NO_LOGIN': '1', 'MC_DIAG': '1', 'MC_NO_AI': '1',
+           'MC_SHOTS': str(report), 'MC_DEV_QUIT_AFTER': '55', 'MC_MEDIA_TEST': 'paused'}
     with (report / 'launch.log').open('w') as log:
         process = subprocess.Popen([str(exe)], env=env, stdout=log, stderr=subprocess.STDOUT)
         try:

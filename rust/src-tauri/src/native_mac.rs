@@ -181,7 +181,7 @@ pub fn user_idle_secs() -> u64 {
     0
 }
 
-/// Mounted volumes: "/" plus real entries under /Volumes.
+/// Monitor the startup disk and writable mounted volumes. Read-only installer images are not low-disk alerts.
 pub fn disks() -> Vec<(String, f64, f64)> {
     let mut roots = vec![PathBuf::from("/")];
     if let Ok(rd) = std::fs::read_dir("/Volumes") {
@@ -198,10 +198,27 @@ pub fn disks() -> Vec<(String, f64, f64)> {
     for r in roots {
         let c = std::ffi::CString::new(r.to_string_lossy().as_bytes()).unwrap();
         let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-        if unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0 && s.f_blocks > 0 {
+        if unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0 && s.f_blocks > 0 && monitored_volume(&r, s.f_flag) {
             let bs = s.f_frsize as f64;
             out.push((r.to_string_lossy().to_string(), s.f_blocks as f64 * bs, s.f_bavail as f64 * bs));
         }
     }
     out
+}
+
+
+fn monitored_volume(path: &std::path::Path, flags: libc::c_ulong) -> bool {
+    // macOS's sealed system root is read-only but reports the startup APFS container capacity.
+    path == std::path::Path::new("/") || flags & libc::ST_RDONLY == 0
+}
+
+#[cfg(test)]
+mod disk_tests {
+    use super::*;
+    #[test]
+    fn readonly_images_do_not_generate_disk_pressure() {
+        assert!(!monitored_volume(std::path::Path::new("/Volumes/Installer"), libc::ST_RDONLY));
+        assert!(monitored_volume(std::path::Path::new("/Volumes/External"), 0));
+        assert!(monitored_volume(std::path::Path::new("/"), libc::ST_RDONLY));
+    }
 }

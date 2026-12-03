@@ -6,6 +6,17 @@ For step-by-step setup, permissions, packaging and uninstalling, see the
 [macOS quick start in the README](README.md#macos-quick-start). This page covers how each feature
 is implemented on macOS.
 
+## Native Rust version 1.5.0
+
+The [pure Rust edition](rust-native/README.md#macos-150) includes an Apple Silicon installer with the
+Windows 1.5 pet animations and health checks, native Mac power telemetry, Music/Spotify reactions,
+and opt-in typing speed. Music uses metadata/BPM with an estimated tempo fallback, without audio
+capture. Typing is disabled by default and requires Input Monitoring permission granted explicitly
+from Settings. It stores timestamps only. Health-check and fix prompts identify macOS and its shell.
+Windows taskbar/Start-menu theming is specific to Windows. See the [installer checks](installers/README.md)
+for what was tested and remaining hardware/permission limits. The tables below describe the original
+Electron edition; native packaging and test commands are in the pure Rust README.
+
 ## Development
 
 Install Node.js 18+ and Xcode Command Line Tools (`xcode-select --install`). Run `npm install`, then `npm start`. The postinstall script compiles the Swift helper for the current Mac architecture. For Bluetooth power control, install `blueutil` with `brew install blueutil`.

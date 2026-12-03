@@ -1295,17 +1295,30 @@ fn settings(app: &mut App, ui: &mut Ui) {
         rows.push(("extremeMode", "Extreme mode".into(), "Theme the Windows taskbar and Start menu to match the widget. Turning it off restores your colours.".into()));
     }
     rows.push(("hideSidesUntilHover", "Show sides only on hover".into(), "Keep only the pet visible when collapsed. Hover to reveal both sides; click the pet to open Mission Control.".into()));
-    rows.push(("idleOnFullscreen", "Idle during fullscreen".into(), "Hide and stop all sampling while a game or video is fullscreen.".into()));
-    if app.is_win() {
-        rows.push(("typingMeter", "Typing speed".into(), "The pet shows your live typing speed and celebrates a new best. Only counts key presses; never records which keys.".into()));
+    rows.push(("idleOnFullscreen", "Idle during fullscreen".into(), "Pause the widget while a game or video is fullscreen. Power history continues.".into()));
+    if app.is_win() || app.is_mac() {
+        let sub = if app.is_mac() {
+            #[cfg(target_os = "macos")]
+            let granted = crate::keys::permission_granted();
+            #[cfg(not(target_os = "macos"))]
+            let granted = false;
+            if granted {
+                "Input Monitoring allowed. Counts timestamps only, never text or key identities. Turn off to stop listening."
+            } else {
+                "Off by default. Enable to request Input Monitoring; allow Mission Control Native in System Settings, then restart. Counts timestamps only."
+            }
+        } else {
+            "The pet shows your live typing speed and celebrates a new best. Only counts key presses; never records which keys."
+        };
+        rows.push(("typingMeter", "Typing speed".into(), sub.into()));
     }
     rows.push((
         "healthChecks",
         "Health checks".into(),
         if ai {
-            "At startup and when the PC is under strain (CPU pinned, RAM full, hot GPU, disk full), a small model (Haiku, or Codex's smallest) takes a quick look and suggests a fix. Fix it hands the job to the top model (Opus / Codex at high effort) in your permission mode.".into()
+            "At startup and when the computer is under strain (CPU pinned, RAM full, hot GPU, disk full), a small model (Haiku, or Codex's smallest) takes a quick look and suggests a fix. Fix it hands the job to the top model (Opus / Codex at high effort) in your permission mode.".into()
         } else {
-            "At startup and when the PC is under strain (CPU pinned, RAM full, hot GPU, disk full), pop up a warning and log it. Connect Claude Code or Codex for AI checks and one-click fixes.".into()
+            "At startup and when the computer is under strain (CPU pinned, RAM full, hot GPU, disk full), pop up a warning and log it. Connect Claude Code or Codex for AI checks and one-click fixes.".into()
         },
     ));
     rows.push(("collapseOnBlur", "Collapse when clicking away".into(), "Fold back into the notch when another window gets focus.".into()));
@@ -1317,13 +1330,16 @@ fn settings(app: &mut App, ui: &mut Ui) {
         rows.push(("codexFromEditor", "Use Codex from your code editor".into(), "No Codex CLI is installed, but the OpenAI extension in VS Code / Cursor bundles one. Turn on to use it for chat and limits.".into()));
     }
     for (k, title, sub) in rows {
-        // typing speed is on unless turned off
-        let on = if k == "typingMeter" { app.settings[k] != false } else { app.set_bool(k) };
+        let on = app.set_bool(k);
         let r = set_row(app, ui, k, &title, &sub, 38.0);
         let resp = hit(app, ui, r, ("set", k), Sense::click());
         let p = ui.painter().clone();
         switch(app, &p, Rect::from_min_size(pos2(r.right() - 14.0 - 38.0, r.center().y - 11.0), vec2(38.0, 22.0)), k, on);
         if resp.clicked() {
+            #[cfg(target_os = "macos")]
+            if k == "typingMeter" && !on && !crate::keys::request_permission() {
+                app.toast("Allow Input Monitoring in System Settings, then restart Mission Control Native.");
+            }
             app.set_setting(k, json!(!on));
         }
     }
@@ -1348,9 +1364,11 @@ fn settings(app: &mut App, ui: &mut Ui) {
     let p = ui.painter().clone();
     let mut x = r.left() + 14.0;
     let y = r.bottom() - 8.0 - 8.0;
-    let mut keys: Vec<(&[&str], &str)> = vec![(&["Ctrl", "Alt", "M"], "Mission Control")];
+    let open_keys: &[&str] = if app.is_mac() { &["Ctrl", "Option", "M"] } else { &["Ctrl", "Alt", "M"] };
+    let chat_keys: &[&str] = if app.is_mac() { &["Ctrl", "Option", "Space"] } else { &["Ctrl", "Alt", "Space"] };
+    let mut keys: Vec<(&[&str], &str)> = vec![(open_keys, "Mission Control")];
     if ai {
-        keys.push((&["Ctrl", "Alt", "Space"], "Ask AI"));
+        keys.push((chat_keys, "Ask AI"));
     }
     keys.push((&["Esc"], "collapse"));
     for (ks, label) in keys {

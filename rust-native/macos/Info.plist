@@ -6,7 +6,7 @@
   <key>LSUIElement</key>
   <true/>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Control appearance, media playback and session actions when you request them.</string>
+  <string>Read metadata from running Music or Spotify for pet animations, and control appearance, playback and session actions when requested.</string>
   <key>NSBluetoothAlwaysUsageDescription</key>
   <string>Show paired Bluetooth devices and their connection status.</string>
 </dict>

@@ -1,7 +1,7 @@
 // Typing speed for the pet. A low-level keyboard hook that only counts: it records the *time* of each
 // key press that produces text (letters, digits, space, punctuation), never which key it was, and keeps
-// the last 20 seconds. Shortcuts (Ctrl/Alt/Win held) and injected keys don't count. Windows only, and
-// only while "Typing speed" is on in Settings.
+// the last 20 seconds. Shortcuts, repeats and injected keys do not count. macOS uses a listen-only
+// event tap, off by default, with Input Monitoring permission requested only from Settings.
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -22,6 +22,8 @@ pub fn now() -> f64 {
 
 /// Turn counting on or off (the hook is installed the first time it's turned on).
 pub fn set_enabled(on: bool) {
+    #[cfg(target_os = "macos")]
+    let on = on && permission_granted();
     ENABLED.store(on, Ordering::SeqCst);
     if !on {
         TIMES.lock().unwrap().clear();
@@ -30,7 +32,9 @@ pub fn set_enabled(on: bool) {
     if on && !STARTED.swap(true, Ordering::SeqCst) {
         std::thread::Builder::new().name("mc-keys".into()).spawn(win::run).ok();
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    mac::set_enabled(on);
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = &STARTED;
 }
 
@@ -104,3 +108,18 @@ mod win {
         }
     }
 }
+
+/// Whether the meter is actually enabled (permission can prevent activation).
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
+#[cfg(target_os = "macos")]
+#[path = "keys_mac.rs"]
+mod mac;
+
+#[cfg(target_os = "macos")]
+pub fn permission_granted() -> bool { mac::permission_granted() }
+
+#[cfg(target_os = "macos")]
+pub fn request_permission() -> bool { mac::request_permission() }

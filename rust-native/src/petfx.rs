@@ -224,7 +224,7 @@ pub fn update(app: &mut App) {
         fx.best_loaded = true;
         fx.best = app.settings["typingBest"].as_f64().unwrap_or(0.0) as f32;
     }
-    let keys_on = app.settings["typingMeter"] != false && cfg!(windows);
+    let keys_on = crate::keys::enabled();
     let mut celebrate: Option<f32> = None;
     if keys_on {
         let times = crate::keys::recent(15.0);

@@ -1,4 +1,4 @@
-# Mission Control: pure Rust edition
+# Mission Control: pure Rust edition 1.5.0
 
 The same widget with **no web view at all**: the interface is drawn natively on the GPU with
 [egui](https://github.com/emilk/egui) (OpenGL), and everything behind it is Rust. It looks and
@@ -7,6 +7,29 @@ and Extreme mode, with the same sizes, colours, easing curves and timings (porte
 `renderer/styles.css` and `renderer/app.js`). It adds a **Credits** tab listing the project's GitHub
 contributors, and a **Power** tab on Windows and macOS: live power draw and what it costs per day, week, month
 and year.
+
+## macOS 1.5.0
+
+The native Apple Silicon installer now includes the Windows 1.5 pet updates: music reactions, typing
+speed and best-speed celebrations, calmer pointer-shake detection, network glow, fullscreen squish,
+idle gestures, comfy moods and health checks. The old clock stays removed. The
+**Show sides only on hover** setting still lets you keep just the pet visible when collapsed.
+
+On Mac, Music/Spotify metadata drives the dance. Music's track BPM is used when present; otherwise
+the pulse is a genre-based tempo estimate. This is not a live audio-level meter and does not record
+system audio or use the microphone. A running player may request Automation permission; denied or
+unavailable metadata leaves music reactions off. Other players retain media-key controls but do not
+supply pet metadata.
+
+**Typing speed** is off by default on macOS. Enable it in Settings, allow **Mission Control Native**
+in System Settings → Privacy & Security → Input Monitoring, then restart if macOS requests it. The
+listen-only event tap counts printable key-down timestamps, ignoring shortcuts, repeats and injected
+input; it never reads text or retains key identities. Turning the setting off disables the tap and
+clears timestamps. Without permission the counter stays inactive; no permission prompt appears on
+startup. Windows keeps its existing default-on behavior.
+
+Windows taskbar/Start-menu theming remains Windows-specific. Apple Silicon is tested; Intel builds
+and older macOS releases still need hardware validation. See [installer verification](../installers/README.md).
 
 ## Health checks and the pet's moods
 
@@ -28,9 +51,8 @@ check waits 20 minutes before it can run again (6 hours for a full disk).
 
 The pet gets **comfy** after 10 minutes of everything being normal (CPU under 60%, RAM under 85%, no
 open warning, someone at the PC): happy eyes and blush, and every 18–38 s a jolly bit (a double hop, a
-little dance, a tune or a sparkly wink). While the network moves at **10 MB/s or more** (either
-direction) it rides a **rocket**, with a flickering flame, smoke and speed lines, until the speed has
-stayed under 8 MB/s for 3 s.
+little dance, a tune or a sparkly wink). Version 1.5 replaces the older rocket ride with brighter
+network-speed eye glow at 10, 20 and 40 MB/s, matching the latest Windows behavior.
 
 ## Power and electricity cost
 
@@ -74,7 +96,7 @@ Measured on one Windows 11 PC (i5-12400, RTX 3060), widget collapsed, same setti
 - **Windows:** run `installers/Mission Control Native_1.5.0_x64-setup.exe`. It installs for your
   user account only (no admin rights). SmartScreen may warn because the installer isn't code-signed:
   click **More info**, then **Run anyway**.
-- **macOS (Apple Silicon):** download [`Mission Control Native_1.0.0_aarch64.dmg`](../installers/Mission%20Control%20Native_1.0.0_aarch64.dmg), open it and drag **Mission Control Native** into Applications. This is the pure Rust/egui build, distinct from the older Tauri installer named `Mission Control_...dmg`. The local build is ad-hoc signed and is not Apple-notarized; macOS may require approval in Privacy & Security before first use.
+- **macOS (Apple Silicon):** download [`Mission Control Native_1.5.0_aarch64.dmg`](../installers/Mission%20Control%20Native_1.5.0_aarch64.dmg), open it and drag **Mission Control Native** into Applications. This is the pure Rust/egui build, distinct from the older Tauri installer named `Mission Control_...dmg`. The local build is ad-hoc signed and is not Apple-notarized; macOS may require approval in Privacy & Security before first use.
 - **Intel Mac:** build locally on an Intel Mac with the script below; no tested Intel installer is included.
 
 Run only one edition at a time: they all sit in the same spot at the top of the screen, share one
@@ -85,11 +107,11 @@ settings file and use the same "launch at startup" entry.
 Besides its moods (calm, happy, thinking, stressed, sleepy, comfy), the pet reacts to what you do:
 
 - **Music:** headphones on, and a dance that follows the beat of what's playing (read from Windows' media
-  controls and the output level). The style follows the genre, guessed from the track's tags, title
+  controls and the output level on Windows, or Music/Spotify metadata and an estimated tempo pulse on macOS). The style follows the genre, guessed from the track's tags, title
   and artist: a rave with colour-cycling eyes (electronic), headbanging (rock), a nod with shades (hip
   hop), a slow eyes-closed sway (lo-fi, jazz), conducting (classical), a droop with a tear (sad songs)
   and a happy bounce (everything else).
-- **Typing** (Windows): it looks down at a tiny keyboard and taps along, with your live words per minute
+- **Typing** (Windows and opt-in on macOS): it looks down at a tiny keyboard and taps along, with your live words per minute
   and your best under the notch. Beating your best earns a celebration when you pause. It only counts
   key presses, never which keys; turn it off in Settings → Typing speed.
 - **Network speed:** the eyes glow brighter at 10, 20 and 40 MB/s.
@@ -144,9 +166,12 @@ Mount the generated DMG, then run:
 
 ```bash
 python3 scripts/test-macos.py "/Volumes/Mission Control Native/Mission Control Native.app" --report-dir /tmp/mission-control-native-test
+python3 scripts/test-macos-pet.py "/Volumes/Mission Control Native/Mission Control Native.app" --report-dir /tmp/mission-control-pet-test
 ```
 
-This verifies the bundle and seven read-only native helper queries (including power), captures all UI pages, checks a normal timed exit and verifies that power history survives a restart. It uses an isolated temporary settings directory and disables startup registration and system theming. It does not exercise destructive actions, send AI prompts, run a speed test or install the app. Apple Silicon was built and tested on macOS 27.0.1; older macOS releases and Intel hardware have not been run-tested.
+This verifies version 1.5.0, the bundle and seven read-only native helper queries (including power), captures all UI pages, checks a normal timed exit and verifies that power history survives a restart. It uses an isolated temporary settings directory and disables startup registration, system theming, AI requests and typing capture; media uses a paused fixture. It does not exercise destructive actions, send AI prompts, run a speed test or install the app. Apple Silicon was built and tested on macOS 27.0.1; older macOS releases and Intel hardware have not been run-tested.
+
+The pet check renders nine fixture cases: rock/classical/paused music, shake, fullscreen squish, speed glow, comfy, a health warning and pet-only hover. It never captures typing or contacts a media player. Live Input Monitoring/Automation grants and AI responses require separate interactive testing.
 
 ## How it is built
 
@@ -180,10 +205,11 @@ This verifies the bundle and seven read-only native helper queries (including po
 | `MC_NO_AI=1` | Preview the layout without Claude Code / Codex |
 | `MC_DEV_QUIT_AFTER=<s>` | Quit normally after that many seconds (tests that Extreme mode restores everything) |
 | `MC_PET_TEST=act:dizzy` (`angry`, `celebrate`, `squish`, `unsquish`, `look`, `stretch`, `hop`, `yawn`, `wave`), `glow0`..`glow3` | Loop one pet reaction or speed-glow level |
+| `MC_MEDIA_TEST=rock` (`electronic`, `hip hop`, `chill`, `classical`, `sad`, `pop`, `paused`) | macOS: drive the pet with fixture metadata; never contact a player |
 | `MC_KEYS_COUNT_INJECTED=1` | Count synthetic key presses too (automated typing tests) |
 | `MC_DOCK_DEBUG=1` | Log the dock's apps and how their icons resolved |
 | `MC_SHOTS_WAIT=<s>`, `MC_SHOTS_SCROLL=<px>` | With `MC_SHOTS`: wait before the first shot (default 6 s; ~100 fills the charts) / hold pages scrolled down |
-| `MC_PET_TEST=rocket\|comfy\|jolly0..3` | Hold the pet on the rocket, comfy, or repeating one jolly bit (0 hop, 1 dance, 2 tune, 3 wink) |
+| `MC_PET_TEST=comfy\|jolly0..3` | Hold the pet comfy, or repeating one jolly bit (0 hop, 1 dance, 2 tune, 3 wink) |
 | `MC_HEALTH_DEMO=1` | Show a sample health finding (popup and Overview card) without running a check |
 | `MC_DIAG_POWER=1` | Log every power reading: each part, its source, the totals and projections |
 | `MC_POWER_ESTIMATE=1` | Ignore the CPU and NVIDIA sensors, to see what a PC without them gets |
